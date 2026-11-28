@@ -144,6 +144,17 @@ public enum StaffOperation {
             StaffRole.SUPER_ADMIN,
             StaffRole.PROPERTY_ADMIN,
             StaffRole.RECEPTIONIST
+    )),
+
+    /**
+     * Record verified guest advance receipts (cash, UPI, bank transfer).
+     * Restricted to operational front desk and administrative roles.
+     * ACCOUNTANT and VIEWER are excluded from creating advance receipts.
+     */
+    PAYMENT_RECORD(Set.of(
+            StaffRole.SUPER_ADMIN,
+            StaffRole.PROPERTY_ADMIN,
+            StaffRole.RECEPTIONIST
     ));
 
     private final Set<StaffRole> authorizedRoles;

@@ -136,4 +136,18 @@ public class FolioAuthorizationGuard {
 
         return folio;
     }
+
+    public GuestFolio requirePaymentRecordForFolio(UUID folioId) {
+        GuestFolio folio = guestFolioRepository.findById(folioId)
+                .orElseThrow(() -> new ResourceNotFoundException("Folio not found with id: " + folioId));
+
+        if (isEnforcementEnabled()) {
+            if (!isPropertyInScope(folio.getPropertyId())) {
+                throw new ResourceNotFoundException("Folio not found with id: " + folioId);
+            }
+            requirePropertyAccess(folio.getPropertyId(), StaffOperation.PAYMENT_RECORD);
+        }
+
+        return folio;
+    }
 }
