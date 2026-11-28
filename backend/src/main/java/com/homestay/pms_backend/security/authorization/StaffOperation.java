@@ -122,6 +122,28 @@ public enum StaffOperation {
             StaffRole.SUPER_ADMIN,
             StaffRole.PROPERTY_ADMIN,
             StaffRole.RECEPTIONIST
+    )),
+
+    /**
+     * Read operational guest folio details, draft charges, and estimated balances.
+     * Authorized for front desk operations and accounting audit reconciliation.
+     * VIEWER is strictly excluded to protect guest financial details.
+     */
+    FOLIO_READ(Set.of(
+            StaffRole.SUPER_ADMIN,
+            StaffRole.PROPERTY_ADMIN,
+            StaffRole.RECEPTIONIST,
+            StaffRole.ACCOUNTANT
+    )),
+
+    /**
+     * Provision operational folios and add/cancel draft or scheduled charges.
+     * Restricted to operational front desk and administrative roles.
+     */
+    FOLIO_MANAGE(Set.of(
+            StaffRole.SUPER_ADMIN,
+            StaffRole.PROPERTY_ADMIN,
+            StaffRole.RECEPTIONIST
     ));
 
     private final Set<StaffRole> authorizedRoles;
