@@ -87,6 +87,17 @@ public class IdempotencyFingerprintService {
         return sha256Hex(sb.toString());
     }
 
+    public String generateEarnedChargePostFingerprint(UUID folioId, com.homestay.pms_backend.dto.request.EarnedChargePostRequest request) {
+        StringBuilder sb = new StringBuilder();
+        appendField(sb, "folioId", normalizeUuid(folioId));
+        if (request != null && request.getServiceDate() != null) {
+            appendField(sb, "serviceDate", normalizeDate(request.getServiceDate()));
+        } else {
+            appendField(sb, "serviceDate", "ALL_ELIGIBLE");
+        }
+        return sha256Hex(sb.toString());
+    }
+
     private void appendField(StringBuilder sb, String fieldName, String value) {
         sb.append(fieldName).append(":");
         if (value == null) {

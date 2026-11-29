@@ -155,6 +155,17 @@ public enum StaffOperation {
             StaffRole.SUPER_ADMIN,
             StaffRole.PROPERTY_ADMIN,
             StaffRole.RECEPTIONIST
+    )),
+
+    /**
+     * Post earned accommodation charges (night audit / room-night posting).
+     * Restricted to operational front desk and administrative roles.
+     * ACCOUNTANT and VIEWER are excluded from posting earned charges.
+     */
+    EARNED_CHARGE_POST(Set.of(
+            StaffRole.SUPER_ADMIN,
+            StaffRole.PROPERTY_ADMIN,
+            StaffRole.RECEPTIONIST
     ));
 
     private final Set<StaffRole> authorizedRoles;
