@@ -166,6 +166,17 @@ public enum StaffOperation {
             StaffRole.SUPER_ADMIN,
             StaffRole.PROPERTY_ADMIN,
             StaffRole.RECEPTIONIST
+    )),
+
+    /**
+     * Post guest advance deposit applications against earned room receivables.
+     * Restricted to operational front desk and administrative roles.
+     * ACCOUNTANT and VIEWER are excluded from posting deposit applications.
+     */
+    DEPOSIT_APPLICATION_POST(Set.of(
+            StaffRole.SUPER_ADMIN,
+            StaffRole.PROPERTY_ADMIN,
+            StaffRole.RECEPTIONIST
     ));
 
     private final Set<StaffRole> authorizedRoles;

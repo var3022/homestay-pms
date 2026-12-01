@@ -527,29 +527,33 @@ public class EarnedAccommodationChargeServiceImpl implements EarnedAccommodation
         );
         summary.setAdvanceReceiptsTotal(advanceReceipts != null ? advanceReceipts.setScale(2, RoundingMode.HALF_UP) : BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP));
 
-        // 5. Deposit applications total (0.00 until checkout deposit application step)
-        BigDecimal depositApplications = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
-        summary.setDepositApplicationsTotal(depositApplications);
+        // 5. Deposit applications total from guest_deposit_applications
+        BigDecimal depositApplications = jdbcTemplate.queryForObject(
+                "SELECT COALESCE(SUM(amount), 0.00) FROM guest_deposit_applications WHERE folio_id = ? AND status = 'POSTED'",
+                BigDecimal.class,
+                folio.getId()
+        );
+        summary.setDepositApplicationsTotal(depositApplications != null ? depositApplications.setScale(2, RoundingMode.HALF_UP) : BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP));
 
         // 6. Authoritative Guest Accounts Receivable = postedEarnedCharges - depositApplications
         // Unapplied advance deposits are NEVER subtracted from actual outstanding receivable.
-        BigDecimal guestAr = summary.getPostedEarnedCharges().subtract(depositApplications).setScale(2, RoundingMode.HALF_UP);
+        BigDecimal guestAr = summary.getPostedEarnedCharges().subtract(summary.getDepositApplicationsTotal()).setScale(2, RoundingMode.HALF_UP);
         summary.setActualOutstandingReceivable(guestAr);
         summary.setGuestAccountsReceivable(guestAr);
 
         // 7. Unapplied advance deposits held as liability in Account 2100 = advanceReceiptsTotal - depositApplications
-        BigDecimal netUnapplied = summary.getAdvanceReceiptsTotal().subtract(depositApplications).setScale(2, RoundingMode.HALF_UP);
+        BigDecimal netUnapplied = summary.getAdvanceReceiptsTotal().subtract(summary.getDepositApplicationsTotal()).setScale(2, RoundingMode.HALF_UP);
         summary.setUnappliedDepositLiability(netUnapplied);
         summary.setNetUnappliedDeposits(netUnapplied);
 
         // 8. Planning estimate only: projected net balance due at settlement = actualOutstandingReceivable - unappliedDepositLiability
         // This is strictly a planning estimate for checkout settlement, not an authoritative GL balance or ledger offset.
-        BigDecimal settlementBalance = guestAr.subtract(summary.getAdvanceReceiptsTotal()).setScale(2, RoundingMode.HALF_UP);
+        BigDecimal settlementBalance = guestAr.subtract(netUnapplied).setScale(2, RoundingMode.HALF_UP);
         summary.setHypotheticalSettlementRemaining(settlementBalance);
         summary.setProjectedSettlementBalance(settlementBalance);
 
         // 9. Folio-attributed general ledger balance for Account 1100 (Guest AR)
-        // Strictly filters to journal entries originated by this folio's earned accommodation charges
+        // Strictly filters to journal entries originated by this folio's earned accommodation charges and deposit applications
         BigDecimal folioGlAr = jdbcTemplate.queryForObject("""
                 SELECT COALESCE(SUM(jl.debit_amount - jl.credit_amount), 0.00)
                 FROM finance_journal_lines jl
@@ -557,21 +561,25 @@ public class EarnedAccommodationChargeServiceImpl implements EarnedAccommodation
                 JOIN finance_accounts a ON jl.account_id = a.id
                 WHERE a.account_code = '1100'
                   AND je.status = 'POSTED'
+                  AND je.source_type IN ('ROOM_CHARGE', 'DEPOSIT_APPLICATION')
                   AND jl.property_id = ?
                   AND jl.journal_entry_id IN (
                       SELECT journal_entry_id FROM guest_earned_accommodation_charges
                       WHERE folio_id = ? AND status = 'POSTED'
+                      UNION
+                      SELECT journal_entry_id FROM guest_deposit_applications
+                      WHERE folio_id = ? AND status = 'POSTED'
                   )
                 """,
                 BigDecimal.class,
-                folio.getPropertyId(), folio.getId()
+                folio.getPropertyId(), folio.getId(), folio.getId()
         );
         BigDecimal folioGlArVal = folioGlAr != null ? folioGlAr.setScale(2, RoundingMode.HALF_UP) : BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
         summary.setFolioLedgerGuestArBalance(folioGlArVal);
         summary.setLedgerGuestArBalance(folioGlArVal);
 
         // 10. Folio-attributed general ledger balance for Account 2100 (Advance Deposits Liability)
-        // Strictly filters to journal entries originated by this folio's advance receipts
+        // Strictly filters to journal entries originated by this folio's advance receipts and deposit applications
         BigDecimal folioGlAdvance = jdbcTemplate.queryForObject("""
                 SELECT COALESCE(SUM(jl.credit_amount - jl.debit_amount), 0.00)
                 FROM finance_journal_lines jl
@@ -579,14 +587,18 @@ public class EarnedAccommodationChargeServiceImpl implements EarnedAccommodation
                 JOIN finance_accounts a ON jl.account_id = a.id
                 WHERE a.account_code = '2100'
                   AND je.status = 'POSTED'
+                  AND je.source_type IN ('ADVANCE_RECEIPT', 'DEPOSIT_APPLICATION')
                   AND jl.property_id = ?
                   AND jl.journal_entry_id IN (
                       SELECT journal_entry_id FROM guest_advance_receipts
                       WHERE folio_id = ? AND status = 'POSTED'
+                      UNION
+                      SELECT journal_entry_id FROM guest_deposit_applications
+                      WHERE folio_id = ? AND status = 'POSTED'
                   )
                 """,
                 BigDecimal.class,
-                folio.getPropertyId(), folio.getId()
+                folio.getPropertyId(), folio.getId(), folio.getId()
         );
         BigDecimal folioGlAdvanceVal = folioGlAdvance != null ? folioGlAdvance.setScale(2, RoundingMode.HALF_UP) : BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
         summary.setFolioLedgerAdvanceDepositsBalance(folioGlAdvanceVal);
@@ -624,8 +636,8 @@ public class EarnedAccommodationChargeServiceImpl implements EarnedAccommodation
 
         // 13. Sub-ledger reconciliation status for this specific folio
         // A single folio matching its own subledger does NOT imply the whole property ledger reconciles.
-        boolean folioReconciled = summary.getPostedEarnedCharges().compareTo(summary.getFolioLedgerGuestArBalance()) == 0
-                && summary.getAdvanceReceiptsTotal().compareTo(summary.getFolioLedgerAdvanceDepositsBalance()) == 0;
+        boolean folioReconciled = summary.getActualOutstandingReceivable().compareTo(summary.getFolioLedgerGuestArBalance()) == 0
+                && summary.getUnappliedDepositLiability().compareTo(summary.getFolioLedgerAdvanceDepositsBalance()) == 0;
         summary.setFolioSubledgerReconciled(folioReconciled);
         summary.setLedgerReconciled(folioReconciled);
 

@@ -56,6 +56,7 @@ import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.context.SecurityContextHolder;
 
 import java.math.BigDecimal;
+import java.sql.Date;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.ArrayList;
@@ -158,11 +159,26 @@ class EarnedAccommodationChargeIntegrationTest {
         testPropertyA = createProperty("La Vivante Homestay " + UUID.randomUUID().toString().substring(0, 6), "LV-" + UUID.randomUUID().toString().substring(0, 6));
         testPropertyB = createProperty("El Hogar Heritage " + UUID.randomUUID().toString().substring(0, 6), "EH-" + UUID.randomUUID().toString().substring(0, 6));
 
-        // Initialize finances for Property A
-        createAdminJdbcTemplate().execute(
-                "SELECT fn_initialize_property_finances('" + testPropertyA.getId() + "'::UUID, 'INR'::VARCHAR, 4::SMALLINT, '" + today.withDayOfMonth(1) + "'::DATE)"
+        // Initialize finances for Property A (cutover at start of previous month so recent past nights & today both have OPEN periods)
+        LocalDate prevMonthStart = today.minusMonths(1).withDayOfMonth(1);
+        LocalDate currMonthStart = today.withDayOfMonth(1);
+        LocalDate currMonthEnd = currMonthStart.plusMonths(1).minusDays(1);
+        JdbcTemplate adminJdbc = createAdminJdbcTemplate();
+
+        adminJdbc.execute(
+                "SELECT fn_initialize_property_finances('" + testPropertyA.getId() + "'::UUID, 'INR'::VARCHAR, 4::SMALLINT, '" + prevMonthStart + "'::DATE)"
         );
-        createAdminJdbcTemplate().update(
+        adminJdbc.update(
+                "INSERT INTO finance_accounting_periods (property_id, period_name, fiscal_year, period_number, start_date, end_date, status) " +
+                        "VALUES (?, ?, ?, ?, ?, ?, 'OPEN')",
+                testPropertyA.getId(),
+                "FY" + currMonthStart.getYear() + "-M" + String.format("%02d", currMonthStart.getMonthValue()),
+                currMonthStart.getMonthValue() >= 4 ? currMonthStart.getYear() : currMonthStart.getYear() - 1,
+                (short) (currMonthStart.getMonthValue() >= 4 ? currMonthStart.getMonthValue() - 3 : currMonthStart.getMonthValue() + 9),
+                Date.valueOf(currMonthStart),
+                Date.valueOf(currMonthEnd)
+        );
+        adminJdbc.update(
                 "UPDATE property_financial_settings SET room_revenue_tax_policy = 'TAX_EXCLUDED_PURE_REVENUE' WHERE property_id = ?",
                 testPropertyA.getId()
         );
