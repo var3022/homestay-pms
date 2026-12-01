@@ -127,6 +127,27 @@ public class IdempotencyFingerprintService {
         return sha256Hex(sb.toString());
     }
 
+    public String generateOperatingExpenseFingerprint(
+            UUID propertyId,
+            com.homestay.pms_backend.dto.request.OperatingExpenseCreateRequest request
+    ) {
+        StringBuilder sb = new StringBuilder();
+        appendField(sb, "propertyId", normalizeUuid(propertyId));
+        if (request != null) {
+            appendField(sb, "vendorId", normalizeUuid(request.getVendorId()));
+            appendField(sb, "expenseCategory", normalizeEnum(request.getExpenseCategory()));
+            appendField(sb, "paymentType", normalizeEnum(request.getPaymentType()));
+            appendField(sb, "description", normalizeString(request.getDescription()));
+            appendField(sb, "vendorInvoiceNumber", normalizeString(request.getVendorInvoiceNumber()));
+            appendField(sb, "evidenceReference", normalizeString(request.getEvidenceReference()));
+            appendField(sb, "expenseDate", normalizeDate(request.getExpenseDate()));
+            appendField(sb, "accountingDate", normalizeDate(request.getAccountingDate()));
+            appendField(sb, "amount", normalizeDecimal(request.getAmount()));
+            appendField(sb, "currency", normalizeString(request.getCurrency()));
+        }
+        return sha256Hex(sb.toString());
+    }
+
     private void appendField(StringBuilder sb, String fieldName, String value) {
         sb.append(fieldName).append(":");
         if (value == null) {
