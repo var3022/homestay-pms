@@ -44,6 +44,14 @@ public class OperatingExpenseAuthorizationGuard {
         return requirePropertyOperation(propertyId, StaffOperation.OPERATING_EXPENSE_MANAGE);
     }
 
+    public Property requireSupplierPaymentRead(UUID propertyId) {
+        return requirePropertyOperation(propertyId, StaffOperation.SUPPLIER_PAYMENT_READ);
+    }
+
+    public Property requireSupplierPaymentManage(UUID propertyId) {
+        return requirePropertyOperation(propertyId, StaffOperation.SUPPLIER_PAYMENT_MANAGE);
+    }
+
     private Property requirePropertyOperation(UUID propertyId, StaffOperation operation) {
         Property property = propertyRepository.findById(propertyId)
                 .orElseThrow(() -> new ResourceNotFoundException("Property not found with id: " + propertyId));

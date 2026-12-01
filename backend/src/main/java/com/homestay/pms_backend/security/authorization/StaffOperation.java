@@ -219,6 +219,27 @@ public enum StaffOperation {
     OPERATING_EXPENSE_MANAGE(Set.of(
             StaffRole.SUPER_ADMIN,
             StaffRole.PROPERTY_ADMIN
+    )),
+
+    /**
+     * Read supplier bill payments and derived bill payment summaries.
+     * Restricted to SUPER_ADMIN, PROPERTY_ADMIN, and ACCOUNTANT.
+     * RECEPTIONIST and VIEWER are strictly excluded.
+     */
+    SUPPLIER_PAYMENT_READ(Set.of(
+            StaffRole.SUPER_ADMIN,
+            StaffRole.PROPERTY_ADMIN,
+            StaffRole.ACCOUNTANT
+    )),
+
+    /**
+     * Record supplier payments against unpaid vendor bills.
+     * Restricted strictly to SUPER_ADMIN and PROPERTY_ADMIN.
+     * RECEPTIONIST, ACCOUNTANT, and VIEWER are strictly excluded.
+     */
+    SUPPLIER_PAYMENT_MANAGE(Set.of(
+            StaffRole.SUPER_ADMIN,
+            StaffRole.PROPERTY_ADMIN
     ));
 
     private final Set<StaffRole> authorizedRoles;
