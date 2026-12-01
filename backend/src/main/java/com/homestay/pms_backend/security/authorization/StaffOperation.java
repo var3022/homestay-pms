@@ -177,6 +177,27 @@ public enum StaffOperation {
             StaffRole.SUPER_ADMIN,
             StaffRole.PROPERTY_ADMIN,
             StaffRole.RECEPTIONIST
+    )),
+
+    /**
+     * Read property-scoped owner registry and owner capital contributions.
+     * Restricted to SUPER_ADMIN, PROPERTY_ADMIN, and ACCOUNTANT.
+     * RECEPTIONIST and VIEWER are strictly excluded.
+     */
+    OWNER_CAPITAL_READ(Set.of(
+            StaffRole.SUPER_ADMIN,
+            StaffRole.PROPERTY_ADMIN,
+            StaffRole.ACCOUNTANT
+    )),
+
+    /**
+     * Register property owners and post owner capital contributions.
+     * Restricted strictly to SUPER_ADMIN and PROPERTY_ADMIN.
+     * RECEPTIONIST, ACCOUNTANT, and VIEWER are strictly excluded.
+     */
+    OWNER_CAPITAL_MANAGE(Set.of(
+            StaffRole.SUPER_ADMIN,
+            StaffRole.PROPERTY_ADMIN
     ));
 
     private final Set<StaffRole> authorizedRoles;

@@ -108,6 +108,25 @@ public class IdempotencyFingerprintService {
         return sha256Hex(sb.toString());
     }
 
+    public String generateOwnerCapitalFingerprint(
+            UUID propertyId,
+            com.homestay.pms_backend.dto.request.OwnerCapitalContributionRequest request
+    ) {
+        StringBuilder sb = new StringBuilder();
+        appendField(sb, "propertyId", normalizeUuid(propertyId));
+        if (request != null) {
+            appendField(sb, "ownerId", normalizeUuid(request.getOwnerId()));
+            appendField(sb, "contributionMethod", normalizeEnum(request.getContributionMethod()));
+            appendField(sb, "amount", normalizeDecimal(request.getAmount()));
+            appendField(sb, "currency", normalizeString(request.getCurrency()));
+            appendField(sb, "transactionDate", normalizeDate(request.getTransactionDate()));
+            appendField(sb, "accountingDate", normalizeDate(request.getAccountingDate()));
+            appendField(sb, "externalReference", normalizeString(request.getExternalReference()));
+            appendField(sb, "verificationNotes", normalizeString(request.getVerificationNotes()));
+        }
+        return sha256Hex(sb.toString());
+    }
+
     private void appendField(StringBuilder sb, String fieldName, String value) {
         sb.append(fieldName).append(":");
         if (value == null) {
