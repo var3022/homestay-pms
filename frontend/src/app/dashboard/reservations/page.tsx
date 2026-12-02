@@ -27,7 +27,9 @@ import {
 } from "@/lib/reservations/completeness";
 import {
   canCancelReservation,
+  canReassignRoomAssignment,
   evaluateRoomAssignmentReleaseEligibility,
+  getEligibleReplacementRooms,
 } from "@/lib/reservations/lifecycle";
 
 type Reservation = {
@@ -307,6 +309,26 @@ export default function ReservationsPage() {
   const [releasingReservationRoom, setReleasingReservationRoom] = useState<ReservationRoom | null>(null);
   const [releaseError, setReleaseError] = useState("");
   const [uncertainReleaseIds, setUncertainReleaseIds] = useState<Set<string>>(new Set());
+  const [showReassignModal, setShowReassignModal] = useState(false);
+  const [reassigningAssignment, setReleasingForReassignAssignment] = useState<RoomAssignment | null>(null);
+  const [reassigningReservationRoom, setReassigningReservationRoom] = useState<ReservationRoom | null>(null);
+  const [selectedReplacementRoomId, setSelectedReplacementRoomId] = useState("");
+  const [reassigning, setReassigning] = useState(false);
+  const [reassignError, setReassignError] = useState("");
+  const [uncertainReassignIds, setUncertainReassignIds] = useState<Set<string>>(new Set());
+  const [uncertainReassignDetails, setUncertainReassignDetails] = useState<
+    Record<
+      string,
+      {
+        assignmentId: string;
+        newRoomId: string;
+        reservationRoomId: string;
+        assignedFrom: string;
+        assignedUntil: string;
+      }
+    >
+  >({});
+  const reassignIdempotencyKeyRef = useRef<{ fingerprint: string; key: string } | null>(null);
   const [folioSnapshot, setFolioSnapshot] = useState<BillingFolioStateSnapshot | null>(null);
   const [showAssignModal, setShowAssignModal] = useState(false);
   const [assigningReservationRoom, setAssigningReservationRoom] = useState<ReservationRoom | null>(null);
@@ -1160,6 +1182,11 @@ export default function ReservationsPage() {
     setReleasingAssignment(null);
     setReleasingReservationRoom(null);
     setReleaseError("");
+    setShowReassignModal(false);
+    setReleasingForReassignAssignment(null);
+    setReassigningReservationRoom(null);
+    setSelectedReplacementRoomId("");
+    setReassignError("");
     setFolioSnapshot(null);
     setShowCheckInConfirm(false);
     setShowCheckOutConfirm(false);
@@ -1315,6 +1342,94 @@ export default function ReservationsPage() {
       }
     } finally {
       setReleasing(false);
+    }
+  }
+
+  async function handleReassignSubmit() {
+    if (
+      !selectedReservation ||
+      !reassigningAssignment ||
+      !selectedReplacementRoomId ||
+      reassigning
+    ) {
+      return;
+    }
+    const resId = selectedReservation.id;
+    const assignmentId = reassigningAssignment.id;
+    if (
+      uncertainReservationIds.has(resId) ||
+      uncertainReassignIds.has(assignmentId)
+    ) {
+      return;
+    }
+
+    const fingerprint = `${assignmentId}:${selectedReplacementRoomId}`;
+    if (
+      !reassignIdempotencyKeyRef.current ||
+      reassignIdempotencyKeyRef.current.fingerprint !== fingerprint
+    ) {
+      reassignIdempotencyKeyRef.current = {
+        fingerprint,
+        key: crypto.randomUUID(),
+      };
+    }
+    const idempotencyKey = reassignIdempotencyKeyRef.current.key;
+
+    setReassigning(true);
+    setReassignError("");
+    setActionError("");
+    setUncertainOutcome(false);
+    listRequestSeqRef.current++;
+
+    try {
+      const response = await fetch(
+        `/api/room-assignments/${encodeURIComponent(assignmentId)}/reassign`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "Idempotency-Key": idempotencyKey,
+            "X-PMS-Client": "staff-web",
+          },
+          body: JSON.stringify({ newRoomId: selectedReplacementRoomId }),
+        }
+      );
+
+      await readResponse(response);
+      reassignIdempotencyKeyRef.current = null;
+      await loadRoomDetails(resId);
+      void loadReservations();
+      setShowReassignModal(false);
+      setReleasingForReassignAssignment(null);
+      setReassigningReservationRoom(null);
+      setSelectedReplacementRoomId("");
+      setActionSuccess(
+        "Physical room reassigned atomically. Original assignment was released and replacement room is now ASSIGNED."
+      );
+    } catch (err) {
+      const message =
+        err instanceof Error
+          ? err.message
+          : "Failed to reassign physical room.";
+      setReassignError(message);
+      if (isIdempotencyExpired(err) || isUncertainError(err) || isIdempotencyInProgress(err)) {
+        // Never rotate Idempotency-Key automatically for the same intent; require authoritative refresh first
+        setUncertainOutcome(true);
+        setUncertainReservationIds((prev) => new Set(prev).add(resId));
+        setUncertainReassignIds((prev) => new Set(prev).add(assignmentId));
+        setUncertainReassignDetails((prev) => ({
+          ...prev,
+          [resId]: {
+            assignmentId,
+            newRoomId: selectedReplacementRoomId,
+            reservationRoomId: reassigningAssignment.reservationRoomId,
+            assignedFrom: reassigningAssignment.assignedFrom,
+            assignedUntil: reassigningAssignment.assignedUntil,
+          },
+        }));
+      }
+    } finally {
+      setReassigning(false);
     }
   }
 
@@ -1531,6 +1646,23 @@ export default function ReservationsPage() {
           )
       );
 
+      const pendingReassign = uncertainReassignDetails[resId];
+      const exactReassignCommitted = Boolean(
+        pendingReassign &&
+          refreshedDetails.assignments.some(
+            (a) =>
+              a.id === pendingReassign.assignmentId && a.status === "RELEASED"
+          ) &&
+          refreshedDetails.assignments.some(
+            (a) =>
+              a.reservationRoomId === pendingReassign.reservationRoomId &&
+              a.roomId === pendingReassign.newRoomId &&
+              a.status === "ASSIGNED" &&
+              a.assignedFrom === pendingReassign.assignedFrom &&
+              a.assignedUntil === pendingReassign.assignedUntil
+          )
+      );
+
       setUncertainReservationIds((prev) => {
         const next = new Set(prev);
         next.delete(resId);
@@ -1541,6 +1673,19 @@ export default function ReservationsPage() {
         for (const a of refreshedDetails.assignments) {
           next.delete(a.id);
         }
+        return next;
+      });
+      setUncertainReassignIds((prev) => {
+        const next = new Set(prev);
+        for (const a of refreshedDetails.assignments) {
+          next.delete(a.id);
+        }
+        return next;
+      });
+      setUncertainReassignDetails((prev) => {
+        if (!(resId in prev)) return prev;
+        const next = { ...prev };
+        delete next[resId];
         return next;
       });
       setUncertainAssignmentAttempts((prev) => {
@@ -1556,6 +1701,22 @@ export default function ReservationsPage() {
         return next;
       });
 
+      if (showReassignModal) {
+        if (!["PENDING", "CONFIRMED"].includes(found.status)) {
+          setShowReassignModal(false);
+          setReleasingForReassignAssignment(null);
+          setReassigningReservationRoom(null);
+        } else if (exactReassignCommitted) {
+          reassignIdempotencyKeyRef.current = null;
+          setShowReassignModal(false);
+          setReleasingForReassignAssignment(null);
+          setReassigningReservationRoom(null);
+          setSelectedReplacementRoomId("");
+          setActionSuccess(
+            "Authoritative state refreshed: physical room reassignment is already recorded."
+          );
+        }
+      }
       if (showConfirmModal && found.status !== "PENDING") {
         setShowConfirmModal(false);
       }
@@ -2535,6 +2696,7 @@ export default function ReservationsPage() {
                 !showConfirmModal &&
                 !showCancelModal &&
                 !showReleaseModal &&
+                !showReassignModal &&
                 !showAssignModal && (
                 <div role="alert" aria-live="polite" className="rounded-xl bg-red-50 p-4 text-sm text-red-700 border border-red-200 space-y-2">
                   {actionError ? (
@@ -2782,6 +2944,12 @@ export default function ReservationsPage() {
                                           reservedRoom,
                                           roomAssignments,
                                         );
+                                      const canChangeRoom =
+                                        canReassignRoomAssignment(
+                                          assignment,
+                                          selectedReservation,
+                                          physicalRoom,
+                                        );
 
                                       return (
                                         <div
@@ -2806,6 +2974,27 @@ export default function ReservationsPage() {
                                                 >
                                                   {physicalRoom.housekeepingStatus}
                                                 </span>
+                                              )}
+                                              {canChangeRoom && (
+                                                <button
+                                                  type="button"
+                                                  disabled={
+                                                    reassigning ||
+                                                    isCurrentReservationUncertain ||
+                                                    uncertainReassignIds.has(assignment.id)
+                                                  }
+                                                  onClick={() => {
+                                                    setReassignError("");
+                                                    setSelectedReplacementRoomId("");
+                                                    setReleasingForReassignAssignment(assignment);
+                                                    setReassigningReservationRoom(reservedRoom);
+                                                    setShowReassignModal(true);
+                                                  }}
+                                                  aria-label={`Change room for ${physicalRoom?.roomNumber ?? "assigned"} assignment`}
+                                                  className="rounded-full border border-[#294638] bg-white px-3 py-1 text-[11px] font-medium text-[#294638] hover:bg-[#eaf0e9] transition disabled:opacity-50 disabled:cursor-not-allowed"
+                                                >
+                                                  Change Room
+                                                </button>
                                               )}
                                               {assignment.status === "ASSIGNED" &&
                                                 ["PENDING", "CONFIRMED"].includes(
@@ -2850,6 +3039,7 @@ export default function ReservationsPage() {
                                             </span>
                                           </div>
                                           {!releaseEligibility.allowed &&
+                                            !canChangeRoom &&
                                             assignment.status === "ASSIGNED" &&
                                             ["PENDING", "CONFIRMED"].includes(
                                               selectedReservation.status,
@@ -3691,6 +3881,204 @@ export default function ReservationsPage() {
                       className="rounded-full bg-[#8c3327] px-5 py-2 text-xs font-medium text-white hover:bg-[#73291f] transition shadow-sm disabled:opacity-50 disabled:cursor-not-allowed"
                     >
                       {releasing ? "Releasing…" : "Release Assignment"}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Atomic Change Room Confirmation Dialog */}
+            {showReassignModal && reassigningAssignment && (
+              <div
+                className="fixed inset-0 z-60 flex items-center justify-center bg-black/50 p-4"
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="reassign-dialog-title"
+                aria-describedby="reassign-dialog-description"
+                onKeyDown={(e) => {
+                  if (e.key === "Escape" && !reassigning) {
+                    setShowReassignModal(false);
+                    setReleasingForReassignAssignment(null);
+                    setReassigningReservationRoom(null);
+                  }
+                }}
+              >
+                <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl space-y-4">
+                  <div className="flex items-start justify-between">
+                    <div>
+                      <p className="text-xs font-semibold uppercase tracking-wider text-[#294638]">
+                        Atomic Physical Room Reassignment
+                      </p>
+                      <h3 id="reassign-dialog-title" className="mt-1 font-serif text-xl text-[#24382e]">
+                        Change Assigned Room
+                      </h3>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={reassigning}
+                      onClick={() => {
+                        setShowReassignModal(false);
+                        setReleasingForReassignAssignment(null);
+                        setReassigningReservationRoom(null);
+                      }}
+                      className="text-xl text-[#59675e] hover:text-[#24382e] disabled:opacity-50"
+                      aria-label="Close change room dialog"
+                    >
+                      ×
+                    </button>
+                  </div>
+
+                  {(() => {
+                    const currentRoom = physicalRooms.find(
+                      (r) => r.id === reassigningAssignment.roomId
+                    );
+                    const currentType = reassigningReservationRoom
+                      ? roomTypes.find((t) => t.id === reassigningReservationRoom.roomTypeId)
+                      : undefined;
+                    const candidates = getEligibleReplacementRooms(
+                      physicalRooms,
+                      selectedReservation,
+                      reassigningReservationRoom,
+                      reassigningAssignment.roomId
+                    );
+                    const selectedCandidate = candidates.find(
+                      (r) => r.id === selectedReplacementRoomId
+                    );
+
+                    return (
+                      <>
+                        <div className="space-y-2 rounded-xl bg-[#f8f9f6] p-3 text-xs text-[#435448]">
+                          <div className="flex justify-between">
+                            <span className="text-[#89938b]">Current room:</span>
+                            <span className="font-semibold text-[#24382e]">
+                              Room {currentRoom?.roomNumber ?? "unavailable"}
+                              {currentRoom?.name ? ` · ${currentRoom.name}` : ""}
+                            </span>
+                          </div>
+                          <div className="flex justify-between">
+                            <span className="text-[#89938b]">Room type:</span>
+                            <span>{currentType?.name ?? "Reserved unit"}</span>
+                          </div>
+                          <div className="flex justify-between">
+                            <span className="text-[#89938b]">Assignment dates:</span>
+                            <span>
+                              {formatDate(reassigningAssignment.assignedFrom)} –{" "}
+                              {formatDate(reassigningAssignment.assignedUntil)}
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="space-y-1.5">
+                          <label
+                            htmlFor="replacement-room-select"
+                            className="block text-xs font-semibold text-[#24382e]"
+                          >
+                            Select replacement physical room
+                          </label>
+                          {candidates.length === 0 ? (
+                            <p className="rounded-lg border border-amber-200 bg-amber-50 p-2.5 text-xs text-amber-800">
+                              No eligible same-type replacement rooms are available in this property.
+                            </p>
+                          ) : (
+                            <select
+                              id="replacement-room-select"
+                              value={selectedReplacementRoomId}
+                              disabled={reassigning}
+                              onChange={(e) => {
+                                setSelectedReplacementRoomId(e.target.value);
+                                setReassignError("");
+                              }}
+                              className="w-full rounded-xl border border-[#dce2d9] bg-white px-3 py-2 text-xs text-[#24382e] focus:border-[#294638] focus:outline-none disabled:opacity-50"
+                            >
+                              <option value="">Choose a same-type room…</option>
+                              {candidates.map((candidate) => (
+                                <option key={candidate.id} value={candidate.id}>
+                                  Room {candidate.roomNumber}
+                                  {candidate.name ? ` · ${candidate.name}` : ""} —{" "}
+                                  {candidate.housekeepingStatus
+                                    ? candidate.housekeepingStatus.replace(/_/g, " ")
+                                    : "STATUS UNKNOWN"}
+                                </option>
+                              ))}
+                            </select>
+                          )}
+                        </div>
+
+                        {selectedCandidate &&
+                          selectedCandidate.housekeepingStatus &&
+                          selectedCandidate.housekeepingStatus !== "CLEAN" && (
+                            <div
+                              role="alert"
+                              className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900 space-y-1"
+                            >
+                              <p className="font-semibold">
+                                Housekeeping Warning: Room {selectedCandidate.roomNumber} is{" "}
+                                {selectedCandidate.housekeepingStatus.replace(/_/g, " ")}
+                              </p>
+                              <p>
+                                Pre-check-in reassignment is permitted, but housekeeping must mark Room {selectedCandidate.roomNumber} as CLEAN before guest check-in.
+                              </p>
+                            </div>
+                          )}
+
+                        <p id="reassign-dialog-description" className="text-xs text-[#59675e] leading-relaxed">
+                          This atomically releases Room {currentRoom?.roomNumber ?? "current"} and assigns the replacement room for the exact same dates and room type without changing pricing. If the replacement room is unavailable or any check fails, the original assignment remains intact.
+                        </p>
+                      </>
+                    );
+                  })()}
+
+                  {reassignError && (
+                    <div role="alert" aria-live="polite" className="rounded-xl bg-red-50 p-3 text-xs text-red-700 border border-red-200 space-y-2">
+                      <div>
+                        <p className="font-semibold">Room reassignment could not be completed:</p>
+                        <p className="mt-0.5">{reassignError}</p>
+                      </div>
+                      {(isCurrentReservationUncertain ||
+                        uncertainReassignIds.has(reassigningAssignment.id)) && (
+                        <div className="pt-1">
+                          <p className="text-amber-800">
+                            The outcome is uncertain. Refresh authoritative assignment and audit state before retrying — do not infer success from room availability alone.
+                          </p>
+                          <button
+                            type="button"
+                            disabled={refreshingReservation}
+                            onClick={handleRefreshSelectedReservation}
+                            className="mt-2 rounded-lg bg-white px-3 py-1 text-xs font-medium text-[#24382e] border border-[#dce2d9] hover:bg-[#f5f6f3] disabled:opacity-50"
+                          >
+                            {refreshingReservation ? "Refreshing state…" : "Refresh assignment state"}
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  <div className="flex items-center justify-end gap-3 pt-2">
+                    <button
+                      type="button"
+                      disabled={reassigning}
+                      onClick={() => {
+                        setShowReassignModal(false);
+                        setReleasingForReassignAssignment(null);
+                        setReassigningReservationRoom(null);
+                      }}
+                      className="rounded-full border border-[#dce2d9] bg-white px-4 py-2 text-xs font-medium text-[#435448] hover:bg-[#f5f6f3] disabled:opacity-50"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      disabled={
+                        reassigning ||
+                        !selectedReplacementRoomId ||
+                        isCurrentReservationUncertain ||
+                        uncertainReassignIds.has(reassigningAssignment.id)
+                      }
+                      onClick={handleReassignSubmit}
+                      aria-label="Confirm atomic room reassignment"
+                      className="rounded-full bg-[#294638] px-5 py-2 text-xs font-medium text-white hover:bg-[#20382c] transition shadow-sm disabled:opacity-50 disabled:cursor-not-allowed"
+                    >
+                      {reassigning ? "Reassigning…" : "Confirm Room Change"}
                     </button>
                   </div>
                 </div>

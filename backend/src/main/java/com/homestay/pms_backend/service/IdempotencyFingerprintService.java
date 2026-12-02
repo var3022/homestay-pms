@@ -270,6 +270,18 @@ public class IdempotencyFingerprintService {
         return sha256Hex(sb.toString());
     }
 
+    public String generateRoomAssignmentReassignmentFingerprint(
+            UUID propertyId,
+            UUID assignmentId,
+            UUID newRoomId
+    ) {
+        StringBuilder sb = new StringBuilder();
+        appendField(sb, "propertyId", normalizeUuid(propertyId));
+        appendField(sb, "assignmentId", normalizeUuid(assignmentId));
+        appendField(sb, "newRoomId", normalizeUuid(newRoomId));
+        return sha256Hex(sb.toString());
+    }
+
     private void appendField(StringBuilder sb, String fieldName, String value) {
         sb.append(fieldName).append(":");
         if (value == null) {

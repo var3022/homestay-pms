@@ -1,23 +1,34 @@
 package com.homestay.pms_backend.serviceimpl;
 
+import com.homestay.pms_backend.dto.IdempotentResult;
 import com.homestay.pms_backend.dto.request.RoomAssignmentCreateRequest;
+import com.homestay.pms_backend.dto.request.RoomAssignmentReassignRequest;
 import com.homestay.pms_backend.dto.response.RoomAssignmentResponse;
 import com.homestay.pms_backend.entity.Reservation;
 import com.homestay.pms_backend.entity.ReservationRoom;
 import com.homestay.pms_backend.entity.Room;
 import com.homestay.pms_backend.entity.RoomAssignment;
+import com.homestay.pms_backend.entity.RoomAssignmentAuditEvent;
+import com.homestay.pms_backend.enums.IdempotencyOperation;
 import com.homestay.pms_backend.enums.ReservationStatus;
 import com.homestay.pms_backend.enums.RoomAssignmentStatus;
 import com.homestay.pms_backend.enums.RoomStatus;
 import com.homestay.pms_backend.exception.BusinessValidationException;
+import com.homestay.pms_backend.exception.IdempotencyConflictException;
 import com.homestay.pms_backend.exception.ResourceNotFoundException;
 import com.homestay.pms_backend.mapper.RoomAssignmentMapper;
 import com.homestay.pms_backend.repository.ReservationRepository;
 import com.homestay.pms_backend.repository.ReservationRoomRepository;
+import com.homestay.pms_backend.repository.RoomAssignmentAuditEventRepository;
 import com.homestay.pms_backend.repository.RoomAssignmentRepository;
 import com.homestay.pms_backend.repository.RoomRepository;
+import com.homestay.pms_backend.security.AuthenticatedStaffPrincipal;
 import com.homestay.pms_backend.security.authorization.RoomAssignmentAuthorizationGuard;
+import com.homestay.pms_backend.security.authorization.StaffAuthorizationService;
 import com.homestay.pms_backend.security.authorization.StaffOperation;
+import com.homestay.pms_backend.service.ClaimOutcome;
+import com.homestay.pms_backend.service.IdempotencyFingerprintService;
+import com.homestay.pms_backend.service.IdempotencyService;
 import com.homestay.pms_backend.service.RoomAssignmentService;
 import jakarta.persistence.EntityManager;
 import lombok.RequiredArgsConstructor;
@@ -26,6 +37,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 @Service
@@ -34,11 +46,15 @@ import java.util.UUID;
 public class RoomAssignmentServiceImpl implements RoomAssignmentService {
 
     private final RoomAssignmentRepository roomAssignmentRepository;
+    private final RoomAssignmentAuditEventRepository roomAssignmentAuditEventRepository;
     private final RoomAssignmentMapper roomAssignmentMapper;
     private final ReservationRoomRepository reservationRoomRepository;
     private final RoomRepository roomRepository;
     private final ReservationRepository reservationRepository;
     private final RoomAssignmentAuthorizationGuard authorizationGuard;
+    private final IdempotencyService idempotencyService;
+    private final IdempotencyFingerprintService idempotencyFingerprintService;
+    private final StaffAuthorizationService staffAuthorizationService;
     private final EntityManager entityManager;
 
     @Override
@@ -374,6 +390,206 @@ public class RoomAssignmentServiceImpl implements RoomAssignmentService {
                 roomAssignmentRepository.saveAndFlush(assignment);
 
         return roomAssignmentMapper.toResponse(savedAssignment);
+    }
+
+    @Override
+    public IdempotentResult<RoomAssignmentResponse> reassignRoomAssignmentIdempotent(
+            UUID assignmentId,
+            String idempotencyKey,
+            RoomAssignmentReassignRequest request
+    ) {
+        if (idempotencyKey == null || idempotencyKey.trim().isEmpty()) {
+            throw new BusinessValidationException("Idempotency-Key header is required for room assignment reassignment.");
+        }
+        String cleanKey = idempotencyKey.trim();
+        if (cleanKey.length() > 128) {
+            throw new BusinessValidationException("Invalid Idempotency-Key header: must be at most 128 characters.");
+        }
+        if (request == null || request.getNewRoomId() == null) {
+            throw new BusinessValidationException("newRoomId must be provided");
+        }
+
+        UUID newRoomId = request.getNewRoomId();
+        authorizationGuard.validateAssignmentReassignment(assignmentId, newRoomId);
+
+        UUID reservationRoomId = roomAssignmentRepository.findReservationRoomIdById(assignmentId)
+                .orElseThrow(() -> new ResourceNotFoundException("Room assignment not found with id: " + assignmentId));
+
+        UUID reservationId = reservationRoomRepository.findReservationIdById(reservationRoomId)
+                .orElseThrow(() -> new ResourceNotFoundException("Reservation room not found with id: " + reservationRoomId));
+
+        Reservation preLockReservation = reservationRepository.findById(reservationId)
+                .orElseThrow(() -> new ResourceNotFoundException("Reservation not found with id: " + reservationId));
+        UUID propertyId = preLockReservation.getPropertyId();
+
+        String requestFingerprint = idempotencyFingerprintService.generateRoomAssignmentReassignmentFingerprint(
+                propertyId, assignmentId, newRoomId
+        );
+
+        // STEP 1: Durable post-TTL idempotency lookup on committed audit history
+        Optional<RoomAssignmentAuditEvent> preLockAudit =
+                roomAssignmentAuditEventRepository.findByPropertyIdAndIdempotencyKey(propertyId, cleanKey);
+        if (preLockAudit.isPresent()) {
+            return resolveAuditReplay(preLockAudit.get(), requestFingerprint, cleanKey);
+        }
+
+        // STEP 2: V13 HTTP idempotency claim (concurrent IN_PROGRESS detection)
+        UUID principalId = idempotencyService.resolvePrincipalId();
+        ClaimOutcome claimOutcome = idempotencyService.claimKey(
+                propertyId,
+                IdempotencyOperation.REASSIGN_ROOM_ASSIGNMENT,
+                principalId,
+                cleanKey,
+                requestFingerprint
+        );
+        if (claimOutcome instanceof ClaimOutcome.Replay replay) {
+            RoomAssignment existingNew = roomAssignmentRepository.findById(replay.resourceId())
+                    .orElseThrow(() -> new ResourceNotFoundException("Room assignment not found with id: " + replay.resourceId()));
+            return new IdempotentResult<>(roomAssignmentMapper.toResponse(existingNew), true, cleanKey);
+        }
+
+        // STEP 3: Deterministic pessimistic lock order: Reservation -> ReservationRoom -> RoomAssignment -> Rooms (UUID-sorted)
+        Reservation reservation = reservationRepository.findByIdForUpdate(reservationId)
+                .orElseThrow(() -> new ResourceNotFoundException("Reservation not found with id: " + reservationId));
+        entityManager.refresh(reservation);
+
+        ReservationRoom reservationRoom = reservationRoomRepository.findByIdForUpdate(reservationRoomId)
+                .orElseThrow(() -> new ResourceNotFoundException("Reservation room not found with id: " + reservationRoomId));
+        entityManager.refresh(reservationRoom);
+
+        RoomAssignment originalAssignment = roomAssignmentRepository.findByIdForUpdate(assignmentId)
+                .orElseThrow(() -> new ResourceNotFoundException("Room assignment not found with id: " + assignmentId));
+        entityManager.refresh(originalAssignment);
+
+        Optional<RoomAssignmentAuditEvent> postLockAudit =
+                roomAssignmentAuditEventRepository.findByPropertyIdAndIdempotencyKey(propertyId, cleanKey);
+        if (postLockAudit.isPresent()) {
+            return resolveAuditReplay(postLockAudit.get(), requestFingerprint, cleanKey);
+        }
+
+        if (reservation.getStatus() != ReservationStatus.PENDING
+                && reservation.getStatus() != ReservationStatus.CONFIRMED) {
+            throw new BusinessValidationException(
+                    "Cannot reassign physical room for reservation in status: " + reservation.getStatus()
+                            + ". Only PENDING and CONFIRMED reservations can be reassigned."
+            );
+        }
+
+        if (originalAssignment.getStatus() != RoomAssignmentStatus.ASSIGNED) {
+            throw new BusinessValidationException("Room assignment is already released");
+        }
+
+        UUID oldRoomId = originalAssignment.getRoomId();
+        if (oldRoomId.equals(newRoomId)) {
+            throw new BusinessValidationException("Replacement room must be different from the currently assigned room");
+        }
+
+        // Lock both physical rooms in ascending UUID order to prevent opposite-direction deadlocks
+        UUID firstRoomId = oldRoomId.compareTo(newRoomId) <= 0 ? oldRoomId : newRoomId;
+        UUID secondRoomId = oldRoomId.compareTo(newRoomId) <= 0 ? newRoomId : oldRoomId;
+
+        Room firstLocked = roomRepository.findByIdForUpdate(firstRoomId)
+                .orElseThrow(() -> new ResourceNotFoundException("Room not found with id: " + firstRoomId));
+        entityManager.refresh(firstLocked);
+
+        Room secondLocked = roomRepository.findByIdForUpdate(secondRoomId)
+                .orElseThrow(() -> new ResourceNotFoundException("Room not found with id: " + secondRoomId));
+        entityManager.refresh(secondLocked);
+
+        Room newRoom = newRoomId.equals(firstRoomId) ? firstLocked : secondLocked;
+
+        // STEP 4: Post-lock replacement room eligibility validation
+        if (!newRoom.getPropertyId().equals(reservation.getPropertyId())) {
+            throw new BusinessValidationException("Replacement room does not belong to the reservation property");
+        }
+        if (!newRoom.getRoomTypeId().equals(reservationRoom.getRoomTypeId())) {
+            throw new BusinessValidationException("Replacement room does not belong to the reservation room type");
+        }
+        if (!newRoom.isActive()) {
+            throw new BusinessValidationException("Replacement room is inactive and cannot be assigned");
+        }
+        if (newRoom.getStatus() == RoomStatus.OUT_OF_SERVICE) {
+            throw new BusinessValidationException("Replacement room is out of service and cannot be assigned");
+        }
+
+        LocalDate assignedFrom = originalAssignment.getAssignedFrom();
+        LocalDate assignedUntil = originalAssignment.getAssignedUntil();
+
+        List<RoomAssignment> overlapping = roomAssignmentRepository
+                .findByRoomIdAndStatusAndAssignedFromLessThanAndAssignedUntilGreaterThan(
+                        newRoomId,
+                        RoomAssignmentStatus.ASSIGNED,
+                        assignedUntil,
+                        assignedFrom
+                );
+        if (!overlapping.isEmpty()) {
+            throw new BusinessValidationException("Replacement room is already assigned for the requested dates");
+        }
+
+        // STEP 5: Atomic release + flush + replacement insert + immutable audit + idempotency completion
+        originalAssignment.setStatus(RoomAssignmentStatus.RELEASED);
+        roomAssignmentRepository.saveAndFlush(originalAssignment);
+
+        RoomAssignment replacement = new RoomAssignment();
+        replacement.setReservationRoomId(originalAssignment.getReservationRoomId());
+        replacement.setRoomId(newRoomId);
+        replacement.setAssignedFrom(assignedFrom);
+        replacement.setAssignedUntil(assignedUntil);
+        replacement.setStatus(RoomAssignmentStatus.ASSIGNED);
+
+        RoomAssignment savedReplacement = roomAssignmentRepository.saveAndFlush(replacement);
+
+        UUID staffUserId = null;
+        String staffLabel = "SYSTEM";
+        if (staffAuthorizationService != null) {
+            Optional<AuthenticatedStaffPrincipal> principalOpt = staffAuthorizationService.getCurrentPrincipal();
+            if (principalOpt.isPresent()) {
+                AuthenticatedStaffPrincipal p = principalOpt.get();
+                staffUserId = p.staffUserId();
+                if (p.email() != null && !p.email().isBlank()) {
+                    staffLabel = p.email().trim();
+                } else if (p.staffUserId() != null) {
+                    staffLabel = p.staffUserId().toString();
+                }
+            }
+        }
+
+        RoomAssignmentAuditEvent auditEvent = new RoomAssignmentAuditEvent();
+        auditEvent.setPropertyId(propertyId);
+        auditEvent.setReservationId(reservation.getId());
+        auditEvent.setReservationRoomId(reservationRoom.getId());
+        auditEvent.setOldAssignmentId(originalAssignment.getId());
+        auditEvent.setNewAssignmentId(savedReplacement.getId());
+        auditEvent.setOldRoomId(oldRoomId);
+        auditEvent.setNewRoomId(newRoomId);
+        auditEvent.setAssignedFrom(assignedFrom);
+        auditEvent.setAssignedUntil(assignedUntil);
+        auditEvent.setPerformedByStaffUserId(staffUserId);
+        auditEvent.setPerformedByLabel(staffLabel);
+        auditEvent.setIdempotencyKey(cleanKey);
+        auditEvent.setRequestFingerprint(requestFingerprint);
+        roomAssignmentAuditEventRepository.saveAndFlush(auditEvent);
+
+        if (claimOutcome instanceof ClaimOutcome.Claimed claimed) {
+            idempotencyService.completeClaim(claimed.claimId(), savedReplacement.getId(), 201);
+        }
+
+        return new IdempotentResult<>(roomAssignmentMapper.toResponse(savedReplacement), false, cleanKey);
+    }
+
+    private IdempotentResult<RoomAssignmentResponse> resolveAuditReplay(
+            RoomAssignmentAuditEvent existing,
+            String requestFingerprint,
+            String cleanKey
+    ) {
+        if (!existing.getRequestFingerprint().equals(requestFingerprint)) {
+            throw new IdempotencyConflictException("The idempotency key is already used with a different request payload.");
+        }
+        RoomAssignment existingNew = roomAssignmentRepository.findById(existing.getNewAssignmentId())
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "Room assignment not found with id: " + existing.getNewAssignmentId()
+                ));
+        return new IdempotentResult<>(roomAssignmentMapper.toResponse(existingNew), true, cleanKey);
     }
 
 }

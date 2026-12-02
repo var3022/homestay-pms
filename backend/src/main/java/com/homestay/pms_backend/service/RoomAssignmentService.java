@@ -1,6 +1,8 @@
 package com.homestay.pms_backend.service;
 
+import com.homestay.pms_backend.dto.IdempotentResult;
 import com.homestay.pms_backend.dto.request.RoomAssignmentCreateRequest;
+import com.homestay.pms_backend.dto.request.RoomAssignmentReassignRequest;
 import com.homestay.pms_backend.dto.response.RoomAssignmentResponse;
 
 import java.util.List;
@@ -17,4 +19,10 @@ public interface RoomAssignmentService {
     List<RoomAssignmentResponse> getAssignmentsByRoomId(UUID roomId);
 
     RoomAssignmentResponse releaseRoomAssignment(UUID id);
+
+    IdempotentResult<RoomAssignmentResponse> reassignRoomAssignmentIdempotent(
+            UUID assignmentId,
+            String idempotencyKey,
+            RoomAssignmentReassignRequest request
+    );
 }

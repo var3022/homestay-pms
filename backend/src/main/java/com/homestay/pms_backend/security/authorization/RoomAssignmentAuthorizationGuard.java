@@ -342,4 +342,35 @@ public class RoomAssignmentAuthorizationGuard {
             }
         }
     }
+
+    /**
+     * Validates room assignment reassignment invariants across both referenced resources:
+     * 1. Validates non-null parameter requirements (400 BusinessValidationException).
+     * 2. Validates original RoomAssignment, ReservationRoom, and parent Reservation existence (404).
+     * 3. Under enforcement:
+     *    - Verifies reservation property is in caller scope (404 anti-enumeration).
+     *    - Verifies caller holds RESERVATION_MANAGE on reservation property (403).
+     * 4. Validates replacement Room existence (404) and property scope (404 anti-enumeration).
+     */
+    public void validateAssignmentReassignment(UUID assignmentId, UUID newRoomId) {
+        if (assignmentId == null) {
+            throw new BusinessValidationException("assignmentId must be provided");
+        }
+        if (newRoomId == null) {
+            throw new BusinessValidationException("newRoomId must be provided");
+        }
+
+        requireAssignmentAccess(assignmentId, StaffOperation.RESERVATION_MANAGE);
+
+        Room newRoom = roomRepository.findById(newRoomId)
+                .orElseThrow(() -> new ResourceNotFoundException("Room not found with id: " + newRoomId));
+
+        if (isEnforcementEnabled()) {
+            if (!isPropertyInScope(newRoom.getPropertyId())) {
+                log.warn("Replacement room out of scope: Room [{}] belongs to property [{}] outside staff scope. Returning 404.",
+                        newRoomId, newRoom.getPropertyId());
+                throw new ResourceNotFoundException("Room not found with id: " + newRoomId);
+            }
+        }
+    }
 }

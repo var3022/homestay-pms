@@ -3,6 +3,7 @@ import { toAmountNumber } from "@/lib/billing/folio";
 
 export interface LifecycleReservation {
   id: string;
+  propertyId?: string;
   status: string;
   bookingSourceId?: string;
   checkInDate: string;
@@ -17,6 +18,7 @@ export interface LifecycleBookingSource {
 
 export interface LifecycleReservationRoom {
   id: string;
+  roomTypeId?: string;
   quantity: number;
   cancelledQuantity?: number;
 }
@@ -32,7 +34,13 @@ export interface LifecycleRoomAssignment {
 
 export interface LifecyclePhysicalRoom {
   id: string;
-  status?: string;
+  propertyId?: string;
+  roomTypeId?: string;
+  roomNumber?: string;
+  name?: string | null;
+  status?: string | null;
+  housekeepingStatus?: string | null;
+  active?: boolean;
 }
 
 const CANCELLABLE_STATUSES = new Set(["PENDING", "CONFIRMED"]);
@@ -170,4 +178,50 @@ export function evaluateRoomAssignmentReleaseEligibility(
   }
 
   return { allowed: true };
+}
+
+/**
+ * Determines whether a physical room assignment is eligible for pre-check-in
+ * atomic room reassignment (Change Room):
+ * - Assignment must be ASSIGNED (not RELEASED).
+ * - Reservation must be PENDING or CONFIRMED (checked-in room moves are excluded).
+ * - Assigned physical room must not be OCCUPIED.
+ */
+export function canReassignRoomAssignment(
+  assignment: LifecycleRoomAssignment | null | undefined,
+  reservation: LifecycleReservation | null | undefined,
+  physicalRoom?: LifecyclePhysicalRoom | null
+): boolean {
+  if (!assignment || !reservation) return false;
+  if (assignment.status !== "ASSIGNED") return false;
+  if (!RELEASABLE_RESERVATION_STATUSES.has(reservation.status)) return false;
+  if (physicalRoom?.status === "OCCUPIED") return false;
+  return true;
+}
+
+/**
+ * Filters candidate physical rooms for pre-check-in room reassignment.
+ * Mirrors backend eligibility rules (same property, same room type, active,
+ * not OUT_OF_SERVICE, not OCCUPIED, not the original room).
+ * Client-side filtering is guidance only; backend remains authoritative.
+ */
+export function getEligibleReplacementRooms<T extends LifecyclePhysicalRoom>(
+  physicalRooms: T[],
+  reservation: LifecycleReservation | null | undefined,
+  reservationRoom: LifecycleReservationRoom | null | undefined,
+  currentRoomId: string
+): T[] {
+  if (!reservation || !reservationRoom) return [];
+  return physicalRooms.filter((room) => {
+    if (room.id === currentRoomId) return false;
+    if (reservation.propertyId && room.propertyId && room.propertyId !== reservation.propertyId) {
+      return false;
+    }
+    if (reservationRoom.roomTypeId && room.roomTypeId && room.roomTypeId !== reservationRoom.roomTypeId) {
+      return false;
+    }
+    if (room.active === false) return false;
+    if (room.status === "OUT_OF_SERVICE" || room.status === "OCCUPIED") return false;
+    return true;
+  });
 }

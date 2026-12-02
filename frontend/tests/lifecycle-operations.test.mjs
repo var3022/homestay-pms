@@ -11,11 +11,14 @@ import { encryptSession } from "../src/lib/auth/session.ts";
 import { DEV_COOKIE_NAME } from "../src/lib/auth/cookies.ts";
 import { PATCH as cancelReservationRoute } from "../src/app/api/reservations/[id]/cancel/route.ts";
 import { PATCH as releaseAssignmentRoute } from "../src/app/api/room-assignments/[id]/release/route.ts";
+import { POST as reassignAssignmentRoute } from "../src/app/api/room-assignments/[id]/reassign/route.ts";
 import { PATCH as roomStatusRoute } from "../src/app/api/rooms/[id]/status/route.ts";
 import {
   canCancelReservation,
+  canReassignRoomAssignment,
   hasPostedFolioTransactions,
   evaluateRoomAssignmentReleaseEligibility,
+  getEligibleReplacementRooms,
 } from "../src/lib/reservations/lifecycle.ts";
 import {
   getAllowedOperationalStatusTransitions,
@@ -146,6 +149,36 @@ describe("PMS Reservation Cancellation, Assignment Release & Room Status Operati
             status: parsed.status,
             housekeepingStatus: "DIRTY",
             active: true,
+          })
+        );
+        return;
+      }
+
+      if (url.pathname === `/api/v1/room-assignments/${ASSIGNMENT_UUID}/reassign` && req.method === "POST") {
+        const parsed = rawBody ? JSON.parse(rawBody) : {};
+        const idemKey = req.headers["idempotency-key"];
+        if (parsed.newRoomId === CONFLICT_UUID) {
+          res.writeHead(409, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ message: "Concurrent room assignment conflict." }));
+          return;
+        }
+        if (parsed.newRoomId === FORBIDDEN_UUID) {
+          res.writeHead(403, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ message: "Forbidden: insufficient staff permission." }));
+          return;
+        }
+        res.writeHead(201, {
+          "Content-Type": "application/json",
+          "Idempotency-Key": String(idemKey || ""),
+        });
+        res.end(
+          JSON.stringify({
+            id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+            reservationRoomId: "rr-1",
+            roomId: parsed.newRoomId,
+            assignedFrom: "2026-12-10",
+            assignedUntil: "2026-12-12",
+            status: "ASSIGNED",
           })
         );
         return;
@@ -564,5 +597,193 @@ describe("PMS Reservation Cancellation, Assignment Release & Room Status Operati
     assert.match(reservationsSource, /Confirm reservation/);
     assert.match(reservationsSource, /Check in guest/);
     assert.match(reservationsSource, /Confirm checkout/);
+  });
+
+  it("U & V: atomic room reassignment proxy, Idempotency-Key, Change Room eligibility, candidate filtering, and UI safety", async () => {
+    const cookie = await buildSessionCookie();
+
+    // Missing Idempotency-Key rejected 400
+    const missingKeyRes = await reassignAssignmentRoute(
+      new Request(`http://localhost:3000/api/room-assignments/${ASSIGNMENT_UUID}/reassign`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Origin: "http://localhost:3000",
+          Cookie: cookie,
+        },
+        body: JSON.stringify({ newRoomId: ROOM_UUID }),
+      }),
+      { params: Promise.resolve({ id: ASSIGNMENT_UUID }) }
+    );
+    assert.equal(missingKeyRes.status, 400);
+    assert.ok(missingKeyRes.headers.get("Cache-Control")?.includes("no-store"));
+
+    // Invalid newRoomId rejected 400
+    const badRoomRes = await reassignAssignmentRoute(
+      new Request(`http://localhost:3000/api/room-assignments/${ASSIGNMENT_UUID}/reassign`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Idempotency-Key": "reassign-key-1",
+          Origin: "http://localhost:3000",
+          Cookie: cookie,
+        },
+        body: JSON.stringify({ newRoomId: "not-a-uuid" }),
+      }),
+      { params: Promise.resolve({ id: ASSIGNMENT_UUID }) }
+    );
+    assert.equal(badRoomRes.status, 400);
+
+    // Invalid assignment UUID rejected 400
+    const badAssignRes = await reassignAssignmentRoute(
+      new Request(`http://localhost:3000/api/room-assignments/not-a-uuid/reassign`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Idempotency-Key": "reassign-key-1",
+          Origin: "http://localhost:3000",
+          Cookie: cookie,
+        },
+        body: JSON.stringify({ newRoomId: ROOM_UUID }),
+      }),
+      { params: Promise.resolve({ id: "not-a-uuid" }) }
+    );
+    assert.equal(badAssignRes.status, 400);
+
+    // CSRF rejection
+    const csrfRes = await reassignAssignmentRoute(
+      new Request(`http://localhost:3000/api/room-assignments/${ASSIGNMENT_UUID}/reassign`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Idempotency-Key": "reassign-key-1",
+          Origin: "https://evil.example",
+          Cookie: cookie,
+        },
+        body: JSON.stringify({ newRoomId: ROOM_UUID }),
+      }),
+      { params: Promise.resolve({ id: ASSIGNMENT_UUID }) }
+    );
+    assert.equal(csrfRes.status, 403);
+
+    // Valid reassignment forwards Idempotency-Key and returns 201
+    const okRes = await reassignAssignmentRoute(
+      new Request(`http://localhost:3000/api/room-assignments/${ASSIGNMENT_UUID}/reassign`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Idempotency-Key": "reassign-key-valid",
+          Origin: "http://localhost:3000",
+          Cookie: cookie,
+        },
+        body: JSON.stringify({ newRoomId: ROOM_UUID }),
+      }),
+      { params: Promise.resolve({ id: ASSIGNMENT_UUID }) }
+    );
+    assert.equal(okRes.status, 201);
+    assert.equal(okRes.headers.get("Idempotency-Key"), "reassign-key-valid");
+    assert.equal((await okRes.json()).roomId, ROOM_UUID);
+
+    // 403 and 409 forwarding
+    const forbiddenRes = await reassignAssignmentRoute(
+      new Request(`http://localhost:3000/api/room-assignments/${ASSIGNMENT_UUID}/reassign`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Idempotency-Key": "reassign-key-403",
+          Origin: "http://localhost:3000",
+          Cookie: cookie,
+        },
+        body: JSON.stringify({ newRoomId: FORBIDDEN_UUID }),
+      }),
+      { params: Promise.resolve({ id: ASSIGNMENT_UUID }) }
+    );
+    assert.equal(forbiddenRes.status, 403);
+
+    const conflictRes = await reassignAssignmentRoute(
+      new Request(`http://localhost:3000/api/room-assignments/${ASSIGNMENT_UUID}/reassign`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Idempotency-Key": "reassign-key-409",
+          Origin: "http://localhost:3000",
+          Cookie: cookie,
+        },
+        body: JSON.stringify({ newRoomId: CONFLICT_UUID }),
+      }),
+      { params: Promise.resolve({ id: ASSIGNMENT_UUID }) }
+    );
+    assert.equal(conflictRes.status, 409);
+
+    // Eligibility: PENDING/CONFIRMED allowed, CHECKED_IN/CHECKED_OUT/CANCELLED/NO_SHOW/RELEASED/OCCUPIED blocked
+    const baseAssign = {
+      id: ASSIGNMENT_UUID,
+      reservationRoomId: "rr-1",
+      roomId: ROOM_UUID,
+      assignedFrom: "2026-12-10",
+      assignedUntil: "2026-12-12",
+      status: "ASSIGNED",
+    };
+    assert.equal(
+      canReassignRoomAssignment(baseAssign, {
+        id: RESERVATION_UUID,
+        propertyId: "p-1",
+        status: "PENDING",
+        checkInDate: "2026-12-10",
+        checkOutDate: "2026-12-12",
+      }),
+      true
+    );
+    assert.equal(
+      canReassignRoomAssignment(baseAssign, {
+        id: RESERVATION_UUID,
+        propertyId: "p-1",
+        status: "CONFIRMED",
+        checkInDate: "2026-12-10",
+        checkOutDate: "2026-12-12",
+      }),
+      true
+    );
+    for (const blockedStatus of ["CHECKED_IN", "CHECKED_OUT", "CANCELLED", "NO_SHOW"]) {
+      assert.equal(
+        canReassignRoomAssignment(baseAssign, {
+          id: RESERVATION_UUID,
+          propertyId: "p-1",
+          status: blockedStatus,
+          checkInDate: "2026-12-10",
+          checkOutDate: "2026-12-12",
+        }),
+        false
+      );
+    }
+
+    // Candidate filtering: same property, same room type, active, not OUT_OF_SERVICE/OCCUPIED/currentRoom
+    const candidates = getEligibleReplacementRooms(
+      [
+        { id: ROOM_UUID, propertyId: "p-1", roomTypeId: "rt-1", status: "AVAILABLE", housekeepingStatus: "CLEAN", active: true },
+        { id: "r-dirty", propertyId: "p-1", roomTypeId: "rt-1", status: "AVAILABLE", housekeepingStatus: "DIRTY", active: true },
+        { id: "r-oos", propertyId: "p-1", roomTypeId: "rt-1", status: "OUT_OF_SERVICE", housekeepingStatus: "CLEAN", active: true },
+        { id: "r-inactive", propertyId: "p-1", roomTypeId: "rt-1", status: "AVAILABLE", housekeepingStatus: "CLEAN", active: false },
+        { id: "r-other-type", propertyId: "p-1", roomTypeId: "rt-2", status: "AVAILABLE", housekeepingStatus: "CLEAN", active: true },
+        { id: "r-other-prop", propertyId: "p-2", roomTypeId: "rt-1", status: "AVAILABLE", housekeepingStatus: "CLEAN", active: true },
+      ],
+      { id: RESERVATION_UUID, propertyId: "p-1", status: "CONFIRMED", checkInDate: "2026-12-10", checkOutDate: "2026-12-12" },
+      { id: "rr-1", roomTypeId: "rt-1", quantity: 1 },
+      ROOM_UUID
+    );
+    assert.deepEqual(candidates.map((c) => c.id), ["r-dirty"]);
+
+    // Verify UI housekeeping warning and uncertainty reconciliation contracts
+    const reservationsSource = fs.readFileSync(
+      path.join(process.cwd(), "src/app/dashboard/reservations/page.tsx"),
+      "utf8"
+    );
+    assert.match(reservationsSource, /Housekeeping Warning: Room/);
+    assert.match(reservationsSource, /Change Room/);
+    assert.match(reservationsSource, /do not infer success from room availability alone/i);
+    assert.match(
+      reservationsSource,
+      /Never rotate Idempotency-Key automatically for the same intent/
+    );
   });
 });
