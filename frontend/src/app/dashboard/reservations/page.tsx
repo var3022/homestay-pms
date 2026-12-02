@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { StaffHeader } from "../StaffHeader";
+import { ReservationBillingPanel } from "./ReservationBillingPanel";
 import {
   ApiRequestError,
   isUncertainError,
@@ -2789,6 +2790,20 @@ export default function ReservationsPage() {
                   </div>
                 </div>
               </div>
+
+              <ReservationBillingPanel
+                key={selectedReservation.id}
+                reservation={{
+                  id: selectedReservation.id,
+                  status: selectedReservation.status,
+                  checkInDate: selectedReservation.checkInDate,
+                  checkOutDate: selectedReservation.checkOutDate,
+                  guestName:
+                    guests.find(
+                      (g) => g.id === selectedReservation.primaryGuestId,
+                    )?.name ?? "Guest",
+                }}
+              />
 
               {/* Front Desk Operations Section */}
               <div className="border-t border-[#e8ebe5] pt-6">
