@@ -245,7 +245,19 @@ public class DepositApplicationServiceImpl implements DepositApplicationService 
             totalAppliedOnFolio = BigDecimal.ZERO;
         }
 
-        BigDecimal remainingEligibleAR = totalEarnedCharges.subtract(totalAppliedOnFolio).setScale(2, RoundingMode.HALF_UP);
+        BigDecimal totalCollectedOnFolio = jdbcTemplate.queryForObject(
+                "SELECT COALESCE(SUM(amount), 0.00) FROM guest_ar_collections WHERE folio_id = ? AND status = 'POSTED'",
+                BigDecimal.class,
+                folio.getId()
+        );
+        if (totalCollectedOnFolio == null) {
+            totalCollectedOnFolio = BigDecimal.ZERO;
+        }
+
+        BigDecimal remainingEligibleAR = totalEarnedCharges
+                .subtract(totalAppliedOnFolio)
+                .subtract(totalCollectedOnFolio)
+                .setScale(2, RoundingMode.HALF_UP);
 
         if (remainingEligibleAR.compareTo(BigDecimal.ZERO) <= 0) {
             throw new BusinessValidationException("Folio " + folio.getFolioNumber()

@@ -535,9 +535,20 @@ public class EarnedAccommodationChargeServiceImpl implements EarnedAccommodation
         );
         summary.setDepositApplicationsTotal(depositApplications != null ? depositApplications.setScale(2, RoundingMode.HALF_UP) : BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP));
 
-        // 6. Authoritative Guest Accounts Receivable = postedEarnedCharges - depositApplications
+        // 5b. Direct Guest AR collections total from guest_ar_collections
+        BigDecimal directArCollections = jdbcTemplate.queryForObject(
+                "SELECT COALESCE(SUM(amount), 0.00) FROM guest_ar_collections WHERE folio_id = ? AND status = 'POSTED'",
+                BigDecimal.class,
+                folio.getId()
+        );
+        summary.setDirectArCollectionsTotal(directArCollections != null ? directArCollections.setScale(2, RoundingMode.HALF_UP) : BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP));
+
+        // 6. Authoritative Guest Accounts Receivable = postedEarnedCharges - depositApplications - directArCollections
         // Unapplied advance deposits are NEVER subtracted from actual outstanding receivable.
-        BigDecimal guestAr = summary.getPostedEarnedCharges().subtract(summary.getDepositApplicationsTotal()).setScale(2, RoundingMode.HALF_UP);
+        BigDecimal guestAr = summary.getPostedEarnedCharges()
+                .subtract(summary.getDepositApplicationsTotal())
+                .subtract(summary.getDirectArCollectionsTotal())
+                .setScale(2, RoundingMode.HALF_UP);
         summary.setActualOutstandingReceivable(guestAr);
         summary.setGuestAccountsReceivable(guestAr);
 
@@ -553,7 +564,7 @@ public class EarnedAccommodationChargeServiceImpl implements EarnedAccommodation
         summary.setProjectedSettlementBalance(settlementBalance);
 
         // 9. Folio-attributed general ledger balance for Account 1100 (Guest AR)
-        // Strictly filters to journal entries originated by this folio's earned accommodation charges and deposit applications
+        // Strictly filters to journal entries originated by this folio's earned accommodation charges, deposit applications, and AR collections
         BigDecimal folioGlAr = jdbcTemplate.queryForObject("""
                 SELECT COALESCE(SUM(jl.debit_amount - jl.credit_amount), 0.00)
                 FROM finance_journal_lines jl
@@ -561,7 +572,7 @@ public class EarnedAccommodationChargeServiceImpl implements EarnedAccommodation
                 JOIN finance_accounts a ON jl.account_id = a.id
                 WHERE a.account_code = '1100'
                   AND je.status = 'POSTED'
-                  AND je.source_type IN ('ROOM_CHARGE', 'DEPOSIT_APPLICATION')
+                  AND je.source_type IN ('ROOM_CHARGE', 'DEPOSIT_APPLICATION', 'GUEST_AR_COLLECTION')
                   AND jl.property_id = ?
                   AND jl.journal_entry_id IN (
                       SELECT journal_entry_id FROM guest_earned_accommodation_charges
@@ -569,10 +580,13 @@ public class EarnedAccommodationChargeServiceImpl implements EarnedAccommodation
                       UNION
                       SELECT journal_entry_id FROM guest_deposit_applications
                       WHERE folio_id = ? AND status = 'POSTED'
+                      UNION
+                      SELECT journal_entry_id FROM guest_ar_collections
+                      WHERE folio_id = ? AND status = 'POSTED'
                   )
                 """,
                 BigDecimal.class,
-                folio.getPropertyId(), folio.getId(), folio.getId()
+                folio.getPropertyId(), folio.getId(), folio.getId(), folio.getId()
         );
         BigDecimal folioGlArVal = folioGlAr != null ? folioGlAr.setScale(2, RoundingMode.HALF_UP) : BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
         summary.setFolioLedgerGuestArBalance(folioGlArVal);

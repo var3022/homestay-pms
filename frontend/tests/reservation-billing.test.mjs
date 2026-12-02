@@ -9,6 +9,7 @@ import {
 } from "../src/lib/billing/folio.ts";
 import { GET as getReservationFolio, POST as postReservationFolio } from "../src/app/api/reservations/[id]/folio/route.ts";
 import { GET as getAdvanceReceipts, POST as postAdvanceReceipt } from "../src/app/api/folios/[folioId]/advance-receipts/route.ts";
+import { GET as getArCollections, POST as postArCollection } from "../src/app/api/folios/[folioId]/ar-collections/route.ts";
 import {
   isIdempotencyExpired,
   isIdempotencyInProgress,
@@ -355,4 +356,54 @@ test("folio proxy routes reject invalid UUIDs with 400 and no-store cache header
 
   const r4 = await postAdvanceReceipt(req, { params: Promise.resolve({ folioId: "bad-id" }) });
   assert.equal(r4.status, 400);
+});
+
+test("V24 AR collection proxy validation and idempotencyKey history reconciliation", async () => {
+  const req = new Request("http://localhost:3000/api/folios/bad-id/ar-collections");
+  const r5 = await getArCollections(req, { params: Promise.resolve({ folioId: "bad-id" }) });
+  assert.equal(r5.status, 400);
+  assert.match(r5.headers.get("Cache-Control") ?? "", /no-store/);
+
+  const r6 = await postArCollection(req, { params: Promise.resolve({ folioId: "bad-id" }) });
+  assert.equal(r6.status, 400);
+
+  const colMatch = findCommittedRecordForIntent(
+    { kind: "collection", idempotencyKey: "col-key-1", state: "UNCERTAIN" },
+    {
+      receipts: [],
+      earnedCharges: [],
+      applications: [],
+      collections: [
+        {
+          id: "c1",
+          propertyId: "p1",
+          folioId: "f1",
+          reservationId: "res1",
+          guestId: "g1",
+          collectionNumber: "COL-LV-10001",
+          paymentMethod: "UPI",
+          paymentDate: "2026-05-02",
+          amount: "2500.00",
+          currency: "INR",
+          status: "POSTED",
+          verificationMode: "MANUAL_STAFF_ATTESTATION",
+          debitAccountCode: "1020",
+          creditAccountCode: "1100",
+          journalEntryNumber: "JE-20",
+          externalReference: "UTR-20",
+          verifiedAt: null,
+          verifiedBy: null,
+          verificationNotes: "Bank SMS",
+          idempotencyKey: "col-key-1",
+          collectedAt: null,
+          createdAt: null,
+          createdBy: null,
+        },
+      ],
+    }
+  );
+  assert.deepEqual(colMatch, {
+    committed: true,
+    referenceNumber: "COL-LV-10001",
+  });
 });

@@ -7,6 +7,7 @@ import type {
   EarnedAccommodationChargeResponse,
   FolioFinancialSummaryResponse,
   FolioResponse,
+  GuestArCollectionResponse,
   PaymentMethod,
 } from "@/lib/billing/folio";
 import {
@@ -37,7 +38,7 @@ interface ReservationBillingPanelProps {
   reservation: ReservationSummaryProps;
 }
 
-type ActionKind = "receipt" | "earned" | "deposit";
+type ActionKind = "receipt" | "earned" | "deposit" | "collection";
 
 async function parseApiError(
   response: Response,
@@ -78,6 +79,9 @@ export function ReservationBillingPanel({
   const [applications, setApplications] = useState<
     DepositApplicationResponse[]
   >([]);
+  const [collections, setCollections] = useState<GuestArCollectionResponse[]>(
+    []
+  );
 
   const [loading, setLoading] = useState<boolean>(true);
   const [notFound, setNotFound] = useState<boolean>(false);
@@ -90,7 +94,7 @@ export function ReservationBillingPanel({
 
   // Active action feedback & idempotency keys per intent
   const [activeTab, setActiveTab] = useState<
-    "earned" | "receipts" | "applications" | "lines"
+    "earned" | "receipts" | "applications" | "collections" | "lines"
   >("receipts");
 
   // 1. Advance Receipt form state
@@ -113,6 +117,18 @@ export function ReservationBillingPanel({
   const [depositAmount, setDepositAmount] = useState<string>("");
   const [depositConfirming, setDepositConfirming] = useState<boolean>(false);
   const depositKeyRef = useRef<string>(crypto.randomUUID());
+
+  // 4. Direct AR Collection form state
+  const [collectionAmount, setCollectionAmount] = useState<string>("");
+  const [collectionMethod, setCollectionMethod] =
+    useState<PaymentMethod>("CASH");
+  const [collectionRef, setCollectionRef] = useState<string>("");
+  const [collectionVerified, setCollectionVerified] = useState<boolean>(false);
+  const [collectionNotes, setCollectionNotes] = useState<string>("");
+  const [collectionDate, setCollectionDate] = useState<string>("");
+  const [collectionConfirming, setCollectionConfirming] =
+    useState<boolean>(false);
+  const collectionKeyRef = useRef<string>(crypto.randomUUID());
 
   // Shared mutation state
   const [submittingAction, setSubmittingAction] = useState<ActionKind | null>(
@@ -193,24 +209,29 @@ export function ReservationBillingPanel({
         const folioData = (await folioRes.json()) as FolioResponse;
         if (!active) return;
 
-        const [summaryRes, receiptsRes, earnedRes, appsRes] = await Promise.all([
-          fetch(
-            `/api/folios/${encodeURIComponent(folioData.id)}/financial-summary`,
-            { cache: "no-store" }
-          ),
-          fetch(
-            `/api/folios/${encodeURIComponent(folioData.id)}/advance-receipts`,
-            { cache: "no-store" }
-          ),
-          fetch(
-            `/api/folios/${encodeURIComponent(folioData.id)}/earned-charges`,
-            { cache: "no-store" }
-          ),
-          fetch(
-            `/api/folios/${encodeURIComponent(folioData.id)}/deposit-applications`,
-            { cache: "no-store" }
-          ),
-        ]);
+        const [summaryRes, receiptsRes, earnedRes, appsRes, collectionsRes] =
+          await Promise.all([
+            fetch(
+              `/api/folios/${encodeURIComponent(folioData.id)}/financial-summary`,
+              { cache: "no-store" }
+            ),
+            fetch(
+              `/api/folios/${encodeURIComponent(folioData.id)}/advance-receipts`,
+              { cache: "no-store" }
+            ),
+            fetch(
+              `/api/folios/${encodeURIComponent(folioData.id)}/earned-charges`,
+              { cache: "no-store" }
+            ),
+            fetch(
+              `/api/folios/${encodeURIComponent(folioData.id)}/deposit-applications`,
+              { cache: "no-store" }
+            ),
+            fetch(
+              `/api/folios/${encodeURIComponent(folioData.id)}/ar-collections`,
+              { cache: "no-store" }
+            ),
+          ]);
 
         if (!active) return;
 
@@ -235,6 +256,9 @@ export function ReservationBillingPanel({
         const appsData = appsRes.ok
           ? ((await appsRes.json()) as DepositApplicationResponse[])
           : [];
+        const collectionsData = collectionsRes.ok
+          ? ((await collectionsRes.json()) as GuestArCollectionResponse[])
+          : [];
 
         if (!active || seq !== loadSeqRef.current) return;
         setFolio(folioData);
@@ -242,6 +266,7 @@ export function ReservationBillingPanel({
         setReceipts(receiptsData);
         setEarnedCharges(earnedData);
         setApplications(appsData);
+        setCollections(collectionsData);
         setNotFound(false);
         setForbidden(false);
         setLoadError(null);
@@ -253,6 +278,7 @@ export function ReservationBillingPanel({
             receipts: receiptsData,
             earnedCharges: earnedData,
             applications: appsData,
+            collections: collectionsData,
           });
           if (reconciliation.committed) {
             if (currentPending.kind === "receipt") {
@@ -271,6 +297,14 @@ export function ReservationBillingPanel({
               depositKeyRef.current = crypto.randomUUID();
               setDepositConfirming(false);
               setDepositAmount("");
+            } else if (currentPending.kind === "collection") {
+              collectionKeyRef.current = crypto.randomUUID();
+              setCollectionConfirming(false);
+              setCollectionAmount("");
+              setCollectionRef("");
+              setCollectionVerified(false);
+              setCollectionNotes("");
+              setCollectionDate("");
             }
             updatePendingIntent(null);
             setActionError(null);
@@ -340,7 +374,9 @@ export function ReservationBillingPanel({
         ? receiptKeyRef.current
         : kind === "earned"
           ? earnedKeyRef.current
-          : depositKeyRef.current;
+          : kind === "deposit"
+            ? depositKeyRef.current
+            : collectionKeyRef.current;
 
     if (err instanceof ApiRequestError && err.status === 403) {
       setMutationForbidden(true);
@@ -391,6 +427,7 @@ export function ReservationBillingPanel({
     if (kind === "receipt") receiptKeyRef.current = crypto.randomUUID();
     if (kind === "earned") earnedKeyRef.current = crypto.randomUUID();
     if (kind === "deposit") depositKeyRef.current = crypto.randomUUID();
+    if (kind === "collection") collectionKeyRef.current = crypto.randomUUID();
     updatePendingIntent(null);
     setActionError(
       err instanceof Error ? err.message : "Financial posting failed."
@@ -579,6 +616,84 @@ export function ReservationBillingPanel({
     }
   };
 
+  const handleSubmitArCollection = async () => {
+    if (!folio || submittingAction) return;
+    const validationError = validateAdvanceReceiptInput({
+      amount: collectionAmount,
+      paymentMethod: collectionMethod,
+      externalReference: collectionRef,
+      verified: collectionVerified,
+      verificationNotes: collectionNotes,
+    });
+    if (validationError) {
+      setActionError(validationError);
+      return;
+    }
+
+    setSubmittingAction("collection");
+    setActionError(null);
+    setActionSuccess(null);
+
+    try {
+      const payload = {
+        amount: Number(collectionAmount),
+        paymentMethod: collectionMethod,
+        ...(collectionRef.trim()
+          ? { externalReference: collectionRef.trim() }
+          : {}),
+        ...(collectionMethod === "UPI" || collectionMethod === "BANK_TRANSFER"
+          ? {
+              verified: collectionVerified,
+              verificationNotes: collectionNotes.trim(),
+            }
+          : {}),
+        ...(collectionDate ? { paymentDate: collectionDate } : {}),
+      };
+
+      const res = await fetch(
+        `/api/folios/${encodeURIComponent(folio.id)}/ar-collections`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "Idempotency-Key": collectionKeyRef.current,
+          },
+          body: JSON.stringify(payload),
+        }
+      );
+
+      if (!res.ok) {
+        throw await parseApiError(res, "Failed to collect posted Guest AR.");
+      }
+
+      const data = (await res.json()) as GuestArCollectionResponse;
+      const replayed = res.headers.get("Idempotent-Replayed") === "true";
+
+      collectionKeyRef.current = crypto.randomUUID();
+      updatePendingIntent(null);
+      setCollectionConfirming(false);
+      setCollectionAmount("");
+      setCollectionRef("");
+      setCollectionVerified(false);
+      setCollectionNotes("");
+      setCollectionDate("");
+      setActionSuccess(
+        replayed
+          ? `Idempotent replay: AR collection ${data.collectionNumber} (${formatInr(
+              data.amount
+            )}) already posted.`
+          : `Collected ${formatInr(
+              data.amount
+            )} against posted Guest AR (${data.collectionNumber}, Dr ${data.debitAccountCode ?? "1010/1020"} / Cr 1100).`
+      );
+      triggerRefresh();
+    } catch (err) {
+      handleMutationError("collection", err);
+    } finally {
+      setSubmittingAction(null);
+    }
+  };
+
   const isFolioOpen = folio?.status === "OPEN";
   const canAttemptMutations = isFolioOpen && !mutationForbidden;
 
@@ -740,6 +855,18 @@ export function ReservationBillingPanel({
 
             <div className="rounded-lg border border-[#e2e6de] bg-white p-3">
               <p className="text-[11px] font-medium text-[#647269]">
+                Direct AR Collections
+              </p>
+              <p className="mt-1 text-base font-semibold text-[#294638]">
+                {formatInr(summary.directArCollectionsTotal ?? 0)}
+              </p>
+              <p className="mt-0.5 text-[10px] text-[#7a877e]">
+                Cash/bank collected against posted Guest AR
+              </p>
+            </div>
+
+            <div className="rounded-lg border border-[#e2e6de] bg-white p-3">
+              <p className="text-[11px] font-medium text-[#647269]">
                 Outstanding Guest Receivable
               </p>
               <p
@@ -832,7 +959,7 @@ export function ReservationBillingPanel({
 
           {/* E. Authorized Operational Actions */}
           {canAttemptMutations && (
-            <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+            <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
               {/* 1. Record Advance Receipt */}
               <div className="rounded-lg border border-[#e2e6de] bg-white p-3.5 space-y-2.5">
                 <div>
@@ -1190,14 +1317,176 @@ export function ReservationBillingPanel({
                   </div>
                 )}
               </div>
+
+              {/* 4. Collect Posted Guest AR (V24) */}
+              <div className="rounded-lg border border-[#e2e6de] bg-white p-3.5 space-y-2.5">
+                <div>
+                  <h4 className="text-xs font-semibold text-[#294638]">
+                    Collect Posted Guest AR
+                  </h4>
+                  <p className="text-[11px] text-[#647269]">
+                    Dr 1010/1020 Cash or Bank / Cr 1100 Guest AR. Available AR:{" "}
+                    <strong>
+                      {formatInr(summary.actualOutstandingReceivable)}
+                    </strong>
+                    .
+                  </p>
+                </div>
+
+                <div className="space-y-2">
+                  <input
+                    type="number"
+                    min="0.01"
+                    step="0.01"
+                    placeholder="Collection amount (INR)"
+                    value={collectionAmount}
+                    onChange={(e) => {
+                      setCollectionAmount(e.target.value);
+                      setCollectionConfirming(false);
+                    }}
+                    disabled={
+                      submittingAction !== null ||
+                      toAmountNumber(summary.actualOutstandingReceivable) <= 0
+                    }
+                    className="w-full rounded border border-[#d6ddd4] px-2.5 py-1.5 text-xs"
+                  />
+                  <select
+                    value={collectionMethod}
+                    onChange={(e) => {
+                      setCollectionMethod(e.target.value as PaymentMethod);
+                      setCollectionConfirming(false);
+                    }}
+                    disabled={
+                      submittingAction !== null ||
+                      toAmountNumber(summary.actualOutstandingReceivable) <= 0
+                    }
+                    aria-label="AR collection payment method"
+                    className="w-full rounded border border-[#d6ddd4] px-2.5 py-1.5 text-xs"
+                  >
+                    <option value="CASH">CASH</option>
+                    <option value="UPI">UPI</option>
+                    <option value="BANK_TRANSFER">BANK_TRANSFER</option>
+                  </select>
+                  <input
+                    type="date"
+                    value={collectionDate}
+                    onChange={(e) => setCollectionDate(e.target.value)}
+                    disabled={
+                      submittingAction !== null ||
+                      toAmountNumber(summary.actualOutstandingReceivable) <= 0
+                    }
+                    aria-label="AR collection payment date"
+                    className="w-full rounded border border-[#d6ddd4] px-2.5 py-1.5 text-xs"
+                  />
+
+                  {(collectionMethod === "UPI" ||
+                    collectionMethod === "BANK_TRANSFER") && (
+                    <div className="space-y-2 rounded bg-[#f8faf7] p-2.5 border border-[#e3e8e0]">
+                      <p className="text-[10px] text-[#59675e]">
+                        Manual verification against bank credit (not automated
+                        bank reconciliation).
+                      </p>
+                      <input
+                        type="text"
+                        placeholder="UTR / Transaction Reference *"
+                        value={collectionRef}
+                        onChange={(e) => setCollectionRef(e.target.value)}
+                        className="w-full rounded border border-[#d6ddd4] bg-white px-2 py-1 text-xs"
+                      />
+                      <input
+                        type="text"
+                        placeholder="Verification notes (e.g. bank SMS / statement) *"
+                        value={collectionNotes}
+                        onChange={(e) => setCollectionNotes(e.target.value)}
+                        className="w-full rounded border border-[#d6ddd4] bg-white px-2 py-1 text-xs"
+                      />
+                      <label className="flex items-center gap-1.5 text-[11px] text-[#24382e]">
+                        <input
+                          type="checkbox"
+                          checked={collectionVerified}
+                          onChange={(e) =>
+                            setCollectionVerified(e.target.checked)
+                          }
+                        />
+                        <span>Verified against bank credit</span>
+                      </label>
+                    </div>
+                  )}
+
+                  {pendingIntent?.kind === "collection" ? (
+                    <div className="space-y-1.5">
+                      {pendingIntent.state === "EXPIRED" ? (
+                        <p className="rounded bg-[#fff8e7] p-2 text-[11px] text-[#734a08]">
+                          Intent locked: idempotency key expired without
+                          confirmed match in ledger history.
+                        </p>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={handleSubmitArCollection}
+                          disabled={submittingAction !== null}
+                          className="w-full rounded bg-[#855212] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#6f440e] disabled:opacity-50"
+                        >
+                          Retry with Same Key
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={triggerRefresh}
+                        disabled={loading}
+                        className="w-full rounded border border-[#d6ddd4] px-3 py-1 text-[11px] text-[#4c5b52]"
+                      >
+                        Re-check Ledger History
+                      </button>
+                    </div>
+                  ) : !collectionConfirming ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActionError(null);
+                        setCollectionConfirming(true);
+                      }}
+                      disabled={
+                        submittingAction !== null ||
+                        toAmountNumber(summary.actualOutstandingReceivable) <= 0
+                      }
+                      className="w-full rounded bg-[#294638] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#20382c] disabled:opacity-50"
+                    >
+                      Review AR Collection
+                    </button>
+                  ) : (
+                    <div className="flex gap-2">
+                      <button
+                        type="button"
+                        onClick={handleSubmitArCollection}
+                        disabled={submittingAction !== null}
+                        className="flex-1 rounded bg-[#294638] px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-[#20382c] disabled:opacity-50"
+                      >
+                        {submittingAction === "collection"
+                          ? "Posting..."
+                          : "Confirm Collect AR"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setCollectionConfirming(false)}
+                        className="rounded border border-[#d6ddd4] px-2.5 py-1.5 text-xs text-[#4c5b52]"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
             </div>
           )}
 
-          {/* Final AR Collection Limitation Notice */}
+          {/* Scope Notice */}
           <p className="rounded-lg border border-[#e3e7df] bg-white px-3 py-2 text-[11px] text-[#5c6a61]">
-            <strong>Collection Scope:</strong> Direct final collection of posted
-            Guest AR (Dr Cash/Bank, Cr 1100 Guest AR) requires a future backend
-            settlement workflow and is not available here.
+            <strong>Accounting Scope:</strong> Advance Receipts credit Account
+            2100, Earned Charges debit Account 1100 / credit 4000, Deposit
+            Applications transfer 2100 to 1100, and Direct AR Collections settle
+            Account 1100 (Dr 1010/1020). Refunds and reversals remain out of
+            scope.
           </p>
 
           {/* D. Chronological Transaction Histories */}
@@ -1208,6 +1497,7 @@ export function ReservationBillingPanel({
                   ["receipts", `Advance Receipts (${receipts.length})`],
                   ["earned", `Earned Charges (${earnedCharges.length})`],
                   ["applications", `Deposit Applications (${applications.length})`],
+                  ["collections", `AR Collections (${collections.length})`],
                   ["lines", `Draft Lines (${folio.lines.length})`],
                 ] as const
               ).map(([tabKey, label]) => (
@@ -1317,6 +1607,39 @@ export function ReservationBillingPanel({
                         </span>
                         <span className="rounded bg-[#eef2ec] px-1.5 py-0.5 text-[10px] font-medium text-[#294638]">
                           {a.status}
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ))}
+
+            {activeTab === "collections" &&
+              (collections.length === 0 ? (
+                <p className="text-xs text-[#7a877e]">
+                  No direct Guest AR collections posted yet.
+                </p>
+              ) : (
+                <div className="space-y-2">
+                  {collections.map((c) => (
+                    <div
+                      key={c.id}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded border border-[#ecefe9] px-3 py-2 text-xs"
+                    >
+                      <div>
+                        <span className="font-semibold text-[#1f2b24]">
+                          {c.collectionNumber}
+                        </span>{" "}
+                        · {c.paymentMethod} · {c.paymentDate}
+                        {c.externalReference ? ` · Ref: ${c.externalReference}` : ""}
+                        {c.journalEntryNumber ? ` · JE: ${c.journalEntryNumber}` : ""}
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <span className="font-semibold text-[#294638]">
+                          {formatInr(c.amount)}
+                        </span>
+                        <span className="rounded bg-[#eef2ec] px-1.5 py-0.5 text-[10px] font-medium text-[#294638]">
+                          {c.status}
                         </span>
                       </div>
                     </div>

@@ -46,9 +46,14 @@ public class FolioFinancialSummaryResponse {
     private BigDecimal advanceReceiptsTotal;
 
     /**
-     * Total deposit applications against earned charges. Currently 0.00 until checkout deposit application step.
+     * Total deposit applications against earned charges.
      */
     private BigDecimal depositApplicationsTotal;
+
+    /**
+     * Total direct Guest AR collections posted via V24 (Dr 1010/1020, Cr 1100).
+     */
+    private BigDecimal directArCollectionsTotal;
 
     /**
      * Authoritative Guest Accounts Receivable (posted earned charges minus deposit applications).

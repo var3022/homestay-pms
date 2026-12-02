@@ -49,6 +49,7 @@ export interface FolioFinancialSummaryResponse {
   postedEarnedCharges: number | string;
   advanceReceiptsTotal: number | string;
   depositApplicationsTotal: number | string;
+  directArCollectionsTotal?: number | string;
   actualOutstandingReceivable: number | string;
   unappliedDepositLiability: number | string;
   hypotheticalSettlementRemaining: number | string;
@@ -143,6 +144,41 @@ export interface EarnedChargePostRequest {
 export interface DepositApplicationRequest {
   advanceReceiptId: string;
   amount: number;
+}
+
+export interface GuestArCollectionResponse {
+  id: string;
+  propertyId: string;
+  folioId: string;
+  reservationId: string;
+  guestId: string;
+  collectionNumber: string;
+  paymentMethod: PaymentMethod;
+  paymentDate: string;
+  amount: number | string;
+  currency: string;
+  status: string;
+  verificationMode: string | null;
+  debitAccountCode: string | null;
+  creditAccountCode: string | null;
+  journalEntryNumber: string | null;
+  externalReference: string | null;
+  verifiedAt: string | null;
+  verifiedBy: string | null;
+  verificationNotes: string | null;
+  idempotencyKey: string | null;
+  collectedAt: string | null;
+  createdAt: string | null;
+  createdBy: string | null;
+}
+
+export interface GuestArCollectionCreateRequest {
+  amount: number;
+  paymentMethod: PaymentMethod;
+  externalReference?: string;
+  verified?: boolean;
+  verificationNotes?: string;
+  paymentDate?: string;
 }
 
 const INR_FORMATTER = new Intl.NumberFormat("en-IN", {
@@ -255,7 +291,11 @@ export function computeCheckoutFinancialWarnings(
   return warnings;
 }
 
-export type PendingBillingIntentKind = "receipt" | "earned" | "deposit";
+export type PendingBillingIntentKind =
+  | "receipt"
+  | "earned"
+  | "deposit"
+  | "collection";
 export type PendingBillingIntentState = "UNCERTAIN" | "EXPIRED";
 
 export interface PendingBillingIntent {
@@ -275,6 +315,7 @@ export function findCommittedRecordForIntent(
     receipts: AdvanceReceiptResponse[];
     earnedCharges: EarnedAccommodationChargeResponse[];
     applications: DepositApplicationResponse[];
+    collections?: GuestArCollectionResponse[];
   }
 ): { committed: boolean; referenceNumber: string | null } {
   if (intent.kind === "receipt") {
@@ -291,6 +332,14 @@ export function findCommittedRecordForIntent(
     );
     return match
       ? { committed: true, referenceNumber: match.chargeNumber }
+      : { committed: false, referenceNumber: null };
+  }
+  if (intent.kind === "collection") {
+    const match = (histories.collections ?? []).find(
+      (c) => c.idempotencyKey === intent.idempotencyKey
+    );
+    return match
+      ? { committed: true, referenceNumber: match.collectionNumber }
       : { committed: false, referenceNumber: null };
   }
   const match = histories.applications.find(
