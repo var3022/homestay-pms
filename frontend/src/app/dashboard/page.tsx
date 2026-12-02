@@ -301,6 +301,12 @@ export default function DashboardPage() {
               ▤ &nbsp; Reservations
             </Link>
             <Link
+              href="/dashboard/calendar"
+              className="shrink-0 rounded-lg px-4 py-3 text-sm text-[#59675e] hover:bg-[#f3f5f1] md:w-full"
+            >
+              ◫ &nbsp; Calendar
+            </Link>
+            <Link
               href="/dashboard/rooms"
               className="shrink-0 rounded-lg px-4 py-3 text-sm text-[#59675e] hover:bg-[#f3f5f1] md:w-full"
             >

@@ -676,6 +676,31 @@ export default function ReservationsPage() {
 
     return () => window.clearTimeout(timer);
   }, [loadReservations, loadFormOptions]);
+
+  const initialQuerySelectionHandledRef = useRef(false);
+  useEffect(() => {
+    if (
+      initialQuerySelectionHandledRef.current ||
+      loading ||
+      reservations.length === 0
+    ) {
+      return;
+    }
+    const params = new URLSearchParams(window.location.search);
+    const targetReservationId = params.get("reservationId");
+    if (!targetReservationId) {
+      initialQuerySelectionHandledRef.current = true;
+      return;
+    }
+    const match = reservations.find((r) => r.id === targetReservationId);
+    initialQuerySelectionHandledRef.current = true;
+    if (match) {
+      const timer = window.setTimeout(() => {
+        setSelectedReservation(match);
+      }, 0);
+      return () => window.clearTimeout(timer);
+    }
+  }, [loading, reservations]);
   const loadRoomDetails = useCallback(async (reservationId: string) => {
     const seq = ++roomDetailsSeqRef.current;
     setRoomDetailsLoading(true);
