@@ -71,6 +71,29 @@ export function getAllowedTransitions(
   }
 }
 
+export type OperationalRoomStatusTarget = "AVAILABLE" | "OUT_OF_SERVICE";
+
+/**
+ * Derives allowable manual operational RoomStatus transitions for maintenance workflows.
+ * Mirrors RoomServiceImpl.updateRoomStatus:
+ * - AVAILABLE -> OUT_OF_SERVICE
+ * - OUT_OF_SERVICE -> AVAILABLE
+ * - OCCUPIED -> [] (never allow manual OCCUPIED transitions or bypassing active check-in)
+ */
+export function getAllowedOperationalStatusTransitions(
+  room: Pick<PhysicalRoom, "status">
+): OperationalRoomStatusTarget[] {
+  switch (room.status) {
+    case "AVAILABLE":
+      return ["OUT_OF_SERVICE"];
+    case "OUT_OF_SERVICE":
+      return ["AVAILABLE"];
+    case "OCCUPIED":
+    default:
+      return [];
+  }
+}
+
 /**
  * Classifies whether an error message indicates an uncertain outcome
  * (e.g. network timeout or 502 bad gateway during mutating PATCH).

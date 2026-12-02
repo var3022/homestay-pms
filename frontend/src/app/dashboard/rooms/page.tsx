@@ -5,16 +5,29 @@ import Link from "next/link";
 import { StaffHeader } from "../StaffHeader";
 import {
   type HousekeepingStatus,
+  type OperationalRoomStatusTarget,
   type PhysicalRoom,
   type RoomStatus,
   type RoomType,
   isRoomReadyForCheckIn,
   getAllowedTransitions,
+  getAllowedOperationalStatusTransitions,
   isUncertainError,
 } from "@/lib/rooms/housekeeping";
 
-export type { HousekeepingStatus, PhysicalRoom, RoomStatus, RoomType };
-export { isRoomReadyForCheckIn, getAllowedTransitions, isUncertainError };
+export type {
+  HousekeepingStatus,
+  OperationalRoomStatusTarget,
+  PhysicalRoom,
+  RoomStatus,
+  RoomType,
+};
+export {
+  isRoomReadyForCheckIn,
+  getAllowedTransitions,
+  getAllowedOperationalStatusTransitions,
+  isUncertainError,
+};
 
 function unwrapList<T>(data: unknown): T[] {
   if (Array.isArray(data)) return data as T[];
@@ -72,10 +85,14 @@ export default function RoomsHousekeepingPage() {
   const [actionSuccess, setActionSuccess] = useState("");
   const [uncertainOutcome, setUncertainOutcome] = useState(false);
 
-  // Confirmation dialog modal
+  // Confirmation dialog modals
   const [pendingAction, setPendingAction] = useState<{
     room: PhysicalRoom;
     targetStatus: HousekeepingStatus;
+  } | null>(null);
+  const [pendingStatusAction, setPendingStatusAction] = useState<{
+    room: PhysicalRoom;
+    targetStatus: OperationalRoomStatusTarget;
   } | null>(null);
 
   useEffect(() => {
@@ -257,6 +274,71 @@ export default function RoomsHousekeepingPage() {
   function handleCloseConfirm() {
     if (updatingRoomId) return;
     setPendingAction(null);
+  }
+
+  async function executeOperationalStatusUpdate(
+    room: PhysicalRoom,
+    newStatus: OperationalRoomStatusTarget
+  ) {
+    if (updatingRoomId || uncertainOutcome) return;
+
+    setUpdatingRoomId(room.id);
+    setActionError("");
+
+    try {
+      const response = await fetch(
+        `/api/rooms/${encodeURIComponent(room.id)}/status`,
+        {
+          method: "PATCH",
+          headers: {
+            "Content-Type": "application/json",
+            "X-PMS-Client": "staff-web",
+          },
+          body: JSON.stringify({ status: newStatus }),
+        }
+      );
+
+      const raw = await readResponse(response);
+      const updated = raw as PhysicalRoom;
+
+      setRooms((prev) =>
+        prev.map((r) => (r.id === updated.id ? { ...r, ...updated } : r))
+      );
+
+      await loadData();
+      setPendingStatusAction(null);
+      setUncertainOutcome(false);
+      setActionSuccess(
+        newStatus === "OUT_OF_SERVICE"
+          ? `Room ${room.roomNumber} marked OUT OF SERVICE.`
+          : `Room ${room.roomNumber} restored to AVAILABLE (housekeeping status: ${updated.housekeepingStatus?.replace(/_/g, " ") || room.housekeepingStatus.replace(/_/g, " ")}).`
+      );
+    } catch (err) {
+      const message =
+        err instanceof Error
+          ? err.message
+          : "Failed to update room operational status.";
+      setActionError(message);
+      if (isUncertainError(message)) {
+        setUncertainOutcome(true);
+      }
+    } finally {
+      setUpdatingRoomId(null);
+    }
+  }
+
+  function handleOpenStatusConfirm(
+    room: PhysicalRoom,
+    targetStatus: OperationalRoomStatusTarget
+  ) {
+    if (uncertainOutcome) return;
+    setActionError("");
+    setPendingStatusAction({ room, targetStatus });
+  }
+
+  function handleCloseStatusConfirm() {
+    if (updatingRoomId) return;
+    setPendingStatusAction(null);
   }
 
   return (
@@ -725,6 +807,55 @@ export default function RoomsHousekeepingPage() {
                         </p>
                       )}
                     </div>
+
+                    {/* Operational Maintenance Status Controls */}
+                    {(() => {
+                      const statusTransitions =
+                        getAllowedOperationalStatusTransitions(room);
+                      return (
+                        <div className="mt-3.5 border-t border-[#f0f2ee] pt-3">
+                          <p className="text-[11px] font-semibold text-[#748077] uppercase tracking-wider">
+                            Operational Status
+                          </p>
+                          <div className="mt-2 flex flex-wrap gap-2">
+                            {statusTransitions.map((targetStatus) => {
+                              const isOut = targetStatus === "OUT_OF_SERVICE";
+                              return (
+                                <button
+                                  key={targetStatus}
+                                  type="button"
+                                  disabled={isUpdating || uncertainOutcome}
+                                  onClick={() =>
+                                    handleOpenStatusConfirm(room, targetStatus)
+                                  }
+                                  aria-label={
+                                    isOut
+                                      ? `Mark Room ${room.roomNumber} Out of Service`
+                                      : `Restore Room ${room.roomNumber} to Available`
+                                  }
+                                  className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition disabled:opacity-50 ${
+                                    isOut
+                                      ? "border border-slate-300 bg-slate-50 text-slate-800 hover:bg-slate-100"
+                                      : "border border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100"
+                                  }`}
+                                >
+                                  {isUpdating
+                                    ? "Updating…"
+                                    : isOut
+                                    ? "Mark Out of Service"
+                                    : "Restore to Available"}
+                                </button>
+                              );
+                            })}
+                            {statusTransitions.length === 0 && (
+                              <p className="text-xs italic text-[#748077]">
+                                Occupied by active stay — status managed via check-in/out.
+                              </p>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })()}
                   </div>
                 </article>
               );
@@ -830,6 +961,115 @@ export default function RoomsHousekeepingPage() {
                 }`}
               >
                 {updatingRoomId ? "Updating…" : "Confirm Change"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Operational Room Status Confirmation Modal */}
+      {pendingStatusAction && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="status-confirm-modal-title"
+          aria-describedby="status-confirm-modal-description"
+        >
+          <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl">
+            <h3
+              id="status-confirm-modal-title"
+              className="font-serif text-lg font-bold text-[#1c352a]"
+            >
+              {pendingStatusAction.targetStatus === "OUT_OF_SERVICE"
+                ? "Confirm Mark Out of Service"
+                : "Confirm Restore to Available"}
+            </h3>
+
+            <div
+              id="status-confirm-modal-description"
+              className="mt-3 space-y-3 text-sm text-[#435448]"
+            >
+              <div className="rounded-xl bg-[#f9faf8] p-3 text-xs space-y-1">
+                <div className="flex justify-between">
+                  <span className="text-[#748077]">Room:</span>
+                  <span className="font-semibold text-[#1c352a]">
+                    Room {pendingStatusAction.room.roomNumber}{" "}
+                    {pendingStatusAction.room.name
+                      ? `(${pendingStatusAction.room.name})`
+                      : ""}
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-[#748077]">Current Operational Status:</span>
+                  <span className="font-medium text-[#24382e]">
+                    {pendingStatusAction.room.status.replace(/_/g, " ")}
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-[#748077]">New Target Status:</span>
+                  <span className="font-bold text-[#294638]">
+                    {pendingStatusAction.targetStatus.replace(/_/g, " ")}
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-[#748077]">Housekeeping Status:</span>
+                  <span className="font-medium text-[#24382e]">
+                    {pendingStatusAction.room.housekeepingStatus.replace(/_/g, " ")}
+                  </span>
+                </div>
+              </div>
+
+              {pendingStatusAction.targetStatus === "OUT_OF_SERVICE" ? (
+                <p className="text-xs text-slate-800 bg-slate-50 border border-slate-200 rounded-lg p-2.5">
+                  <strong>Maintenance impact:</strong> OUT OF SERVICE rooms cannot accept new physical room assignments and reduce operational inventory. The backend will reject this change if existing reservation demand or occupancy requires this room.
+                </p>
+              ) : (
+                <p className="text-xs text-emerald-900 bg-emerald-50 border border-emerald-200 rounded-lg p-2.5">
+                  <strong>Important:</strong> Restoring operational status to{" "}
+                  <strong>AVAILABLE</strong> does not mean the room is CLEAN or ready for check-in. Housekeeping readiness ({pendingStatusAction.room.housekeepingStatus.replace(/_/g, " ")}) remains a separate requirement before check-in or sale.
+                </p>
+              )}
+
+              {actionError && (
+                <div
+                  role="alert"
+                  className="rounded-lg bg-red-50 border border-red-200 p-2.5 text-xs text-red-700"
+                >
+                  {actionError}
+                </div>
+              )}
+            </div>
+
+            <div className="mt-6 flex justify-end gap-3">
+              <button
+                type="button"
+                onClick={handleCloseStatusConfirm}
+                disabled={updatingRoomId !== null}
+                className="rounded-xl border border-[#dce2d9] bg-white px-4 py-2 text-xs font-medium text-[#435448] hover:bg-[#f5f6f3] disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={updatingRoomId !== null || uncertainOutcome}
+                onClick={() =>
+                  void executeOperationalStatusUpdate(
+                    pendingStatusAction.room,
+                    pendingStatusAction.targetStatus
+                  )
+                }
+                className={`rounded-xl px-4 py-2 text-xs font-semibold text-white disabled:opacity-50 ${
+                  pendingStatusAction.targetStatus === "OUT_OF_SERVICE"
+                    ? "bg-slate-700 hover:bg-slate-800"
+                    : "bg-emerald-600 hover:bg-emerald-700"
+                }`}
+              >
+                {updatingRoomId
+                  ? "Updating…"
+                  : pendingStatusAction.targetStatus === "OUT_OF_SERVICE"
+                  ? "Confirm Out of Service"
+                  : "Confirm Available"}
               </button>
             </div>
           </div>

@@ -26,6 +26,17 @@ import {
   isUncertainError,
 } from "@/lib/mutation-error";
 
+import {
+  hasPostedFolioTransactions,
+} from "@/lib/reservations/lifecycle";
+
+export interface BillingFolioStateSnapshot {
+  reservationId: string;
+  hasFolio: boolean;
+  hasFinancialTransactions: boolean;
+  summary: FolioFinancialSummaryResponse | null;
+}
+
 interface ReservationSummaryProps {
   id: string;
   status: string;
@@ -36,6 +47,7 @@ interface ReservationSummaryProps {
 
 interface ReservationBillingPanelProps {
   reservation: ReservationSummaryProps;
+  onFolioStateChange?: (state: BillingFolioStateSnapshot) => void;
 }
 
 type ActionKind = "receipt" | "earned" | "deposit" | "collection";
@@ -67,6 +79,7 @@ async function parseApiError(
 
 export function ReservationBillingPanel({
   reservation,
+  onFolioStateChange,
 }: ReservationBillingPanelProps) {
   const [folio, setFolio] = useState<FolioResponse | null>(null);
   const [summary, setSummary] = useState<FolioFinancialSummaryResponse | null>(
@@ -155,6 +168,19 @@ export function ReservationBillingPanel({
     setLoadError(null);
     setRefreshNonce((n) => n + 1);
   }, []);
+
+  useEffect(() => {
+    if (!onFolioStateChange) return;
+    onFolioStateChange({
+      reservationId: reservation.id,
+      hasFolio: folio !== null,
+      hasFinancialTransactions: hasPostedFolioTransactions(
+        summary,
+        folio !== null
+      ),
+      summary,
+    });
+  }, [reservation.id, folio, summary, onFolioStateChange]);
 
   // Load folio + financial summary + histories for selected reservation
   useEffect(() => {

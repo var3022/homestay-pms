@@ -65,10 +65,10 @@ const quickActions = [
     symbol: "⌂",
   },
   {
-    title: "Guest records",
-    description: "Access guest profiles, contact numbers, and identification records.",
-    href: "/dashboard/guests",
-    symbol: "◎",
+    title: "Reservation calendar",
+    description: "Inspect room-by-room stay timelines, unassigned demand, and occupancy.",
+    href: "/dashboard/calendar",
+    symbol: "◫",
   },
 ];
 
@@ -312,18 +312,24 @@ export default function DashboardPage() {
             >
               ⌂ &nbsp; Rooms &amp; Housekeeping
             </Link>
-            <Link
-              href="/dashboard/guests"
-              className="shrink-0 rounded-lg px-4 py-3 text-sm text-[#59675e] hover:bg-[#f3f5f1] md:w-full"
+            <span
+              aria-disabled="true"
+              className="shrink-0 flex items-center justify-between rounded-lg px-4 py-3 text-sm text-[#9aa59d] cursor-not-allowed md:w-full"
             >
-              ◎ &nbsp; Guests
-            </Link>
-            <Link
-              href="/dashboard/settings"
-              className="shrink-0 rounded-lg px-4 py-3 text-sm text-[#59675e] hover:bg-[#f3f5f1] md:mt-auto md:w-full"
+              <span>◎ &nbsp; Guests</span>
+              <span className="rounded-full bg-[#f0f2ee] px-2 py-0.5 text-[10px] font-medium text-[#7a877e]">
+                Coming soon
+              </span>
+            </span>
+            <span
+              aria-disabled="true"
+              className="shrink-0 flex items-center justify-between rounded-lg px-4 py-3 text-sm text-[#9aa59d] cursor-not-allowed md:mt-auto md:w-full"
             >
-              ⚙ &nbsp; Settings
-            </Link>
+              <span>⚙ &nbsp; Settings</span>
+              <span className="rounded-full bg-[#f0f2ee] px-2 py-0.5 text-[10px] font-medium text-[#7a877e]">
+                Coming soon
+              </span>
+            </span>
           </nav>
 
           <div className="hidden border-t border-[#e8ebe5] p-5 md:block">

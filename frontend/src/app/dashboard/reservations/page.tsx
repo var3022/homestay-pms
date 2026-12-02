@@ -4,7 +4,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { StaffHeader } from "../StaffHeader";
-import { ReservationBillingPanel } from "./ReservationBillingPanel";
+import {
+  ReservationBillingPanel,
+  type BillingFolioStateSnapshot,
+} from "./ReservationBillingPanel";
 import {
   ApiRequestError,
   isUncertainError,
@@ -22,6 +25,10 @@ import {
   evaluateReservationAssignmentCompleteness,
   getActiveReservedQuantity,
 } from "@/lib/reservations/completeness";
+import {
+  canCancelReservation,
+  evaluateRoomAssignmentReleaseEligibility,
+} from "@/lib/reservations/lifecycle";
 
 type Reservation = {
   id: string;
@@ -289,9 +296,18 @@ export default function ReservationsPage() {
   const [checkingIn, setCheckingIn] = useState(false);
   const [checkingOut, setCheckingOut] = useState(false);
   const [confirming, setConfirming] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
+  const [releasing, setReleasing] = useState(false);
   const [showCheckInConfirm, setShowCheckInConfirm] = useState(false);
   const [showCheckOutConfirm, setShowCheckOutConfirm] = useState(false);
   const [showConfirmModal, setShowConfirmModal] = useState(false);
+  const [showCancelModal, setShowCancelModal] = useState(false);
+  const [showReleaseModal, setShowReleaseModal] = useState(false);
+  const [releasingAssignment, setReleasingAssignment] = useState<RoomAssignment | null>(null);
+  const [releasingReservationRoom, setReleasingReservationRoom] = useState<ReservationRoom | null>(null);
+  const [releaseError, setReleaseError] = useState("");
+  const [uncertainReleaseIds, setUncertainReleaseIds] = useState<Set<string>>(new Set());
+  const [folioSnapshot, setFolioSnapshot] = useState<BillingFolioStateSnapshot | null>(null);
   const [showAssignModal, setShowAssignModal] = useState(false);
   const [assigningReservationRoom, setAssigningReservationRoom] = useState<ReservationRoom | null>(null);
   const [selectedPhysicalRoomId, setSelectedPhysicalRoomId] = useState("");
@@ -1139,6 +1155,12 @@ export default function ReservationsPage() {
     setRoomAssignments([]);
     roomDetailsSeqRef.current++;
     setShowConfirmModal(false);
+    setShowCancelModal(false);
+    setShowReleaseModal(false);
+    setReleasingAssignment(null);
+    setReleasingReservationRoom(null);
+    setReleaseError("");
+    setFolioSnapshot(null);
     setShowCheckInConfirm(false);
     setShowCheckOutConfirm(false);
     setShowAssignModal(false);
@@ -1191,6 +1213,108 @@ export default function ReservationsPage() {
       }
     } finally {
       setConfirming(false);
+    }
+  }
+
+  async function handleCancelSubmit() {
+    if (!selectedReservation || cancelling) return;
+    const resId = selectedReservation.id;
+    if (uncertainReservationIds.has(resId)) return;
+
+    setCancelling(true);
+    setActionError("");
+    setUncertainOutcome(false);
+    listRequestSeqRef.current++;
+
+    try {
+      const response = await fetch(
+        `/api/reservations/${encodeURIComponent(resId)}/cancel`,
+        {
+          method: "PATCH",
+          headers: {
+            "Content-Type": "application/json",
+            "X-PMS-Client": "staff-web",
+          },
+        }
+      );
+
+      const data = await readResponse(response);
+      const updated = unwrapObject<Reservation>(data);
+
+      setSelectedReservation(updated);
+      setReservations((prev) =>
+        prev.map((r) => (r.id === updated.id ? updated : r))
+      );
+      await loadRoomDetails(updated.id);
+      void loadReservations();
+      setShowCancelModal(false);
+      setActionSuccess(
+        "Reservation cancelled. Held inventory and active physical room assignments have been released."
+      );
+    } catch (err) {
+      const message =
+        err instanceof Error ? err.message : "Failed to cancel reservation.";
+      setActionError(message);
+      if (isUncertainError(err)) {
+        setUncertainOutcome(true);
+        setUncertainReservationIds((prev) => new Set(prev).add(resId));
+      }
+    } finally {
+      setCancelling(false);
+    }
+  }
+
+  async function handleReleaseAssignmentSubmit() {
+    if (!selectedReservation || !releasingAssignment || releasing) return;
+    const resId = selectedReservation.id;
+    const assignmentId = releasingAssignment.id;
+    if (
+      uncertainReservationIds.has(resId) ||
+      uncertainReleaseIds.has(assignmentId)
+    ) {
+      return;
+    }
+
+    setReleasing(true);
+    setReleaseError("");
+    setActionError("");
+    setUncertainOutcome(false);
+    listRequestSeqRef.current++;
+
+    try {
+      const response = await fetch(
+        `/api/room-assignments/${encodeURIComponent(assignmentId)}/release`,
+        {
+          method: "PATCH",
+          headers: {
+            "Content-Type": "application/json",
+            "X-PMS-Client": "staff-web",
+          },
+        }
+      );
+
+      await readResponse(response);
+      await loadRoomDetails(resId);
+      void loadReservations();
+      setShowReleaseModal(false);
+      setReleasingAssignment(null);
+      setReleasingReservationRoom(null);
+      setActionSuccess(
+        "Extra physical room assignment released. Remaining reserved room coverage stays intact."
+      );
+    } catch (err) {
+      const message =
+        err instanceof Error
+          ? err.message
+          : "Failed to release physical room assignment.";
+      setReleaseError(message);
+      if (isUncertainError(err)) {
+        setUncertainOutcome(true);
+        setUncertainReservationIds((prev) => new Set(prev).add(resId));
+        setUncertainReleaseIds((prev) => new Set(prev).add(assignmentId));
+      }
+    } finally {
+      setReleasing(false);
     }
   }
 
@@ -1412,6 +1536,13 @@ export default function ReservationsPage() {
         next.delete(resId);
         return next;
       });
+      setUncertainReleaseIds((prev) => {
+        const next = new Set(prev);
+        for (const a of refreshedDetails.assignments) {
+          next.delete(a.id);
+        }
+        return next;
+      });
       setUncertainAssignmentAttempts((prev) => {
         if (!pendingAttempt) return prev;
         const next = new Set(prev);
@@ -1427,6 +1558,21 @@ export default function ReservationsPage() {
 
       if (showConfirmModal && found.status !== "PENDING") {
         setShowConfirmModal(false);
+      }
+      if (showCancelModal && !["PENDING", "CONFIRMED"].includes(found.status)) {
+        setShowCancelModal(false);
+      }
+      if (
+        showReleaseModal &&
+        (!["PENDING", "CONFIRMED"].includes(found.status) ||
+          (releasingAssignment &&
+            !refreshedDetails.assignments.some(
+              (a) => a.id === releasingAssignment.id && a.status === "ASSIGNED"
+            )))
+      ) {
+        setShowReleaseModal(false);
+        setReleasingAssignment(null);
+        setReleasingReservationRoom(null);
       }
       if (showCheckInConfirm && found.status !== "CONFIRMED") {
         setShowCheckInConfirm(false);
@@ -2307,6 +2453,7 @@ export default function ReservationsPage() {
                           onClick={() => {
                             setReservationRooms([]);
                             setRoomAssignments([]);
+                            setFolioSnapshot(null);
                             setSelectedReservation(reservation);
                           }}
                           className="text-sm font-medium text-[#294638] hover:underline"
@@ -2386,6 +2533,8 @@ export default function ReservationsPage() {
                 !showCheckInConfirm &&
                 !showCheckOutConfirm &&
                 !showConfirmModal &&
+                !showCancelModal &&
+                !showReleaseModal &&
                 !showAssignModal && (
                 <div role="alert" aria-live="polite" className="rounded-xl bg-red-50 p-4 text-sm text-red-700 border border-red-200 space-y-2">
                   {actionError ? (
@@ -2625,6 +2774,14 @@ export default function ReservationsPage() {
                                       const physicalRoom = physicalRooms.find(
                                         (room) => room.id === assignment.roomId,
                                       );
+                                      const releaseEligibility =
+                                        evaluateRoomAssignmentReleaseEligibility(
+                                          assignment,
+                                          selectedReservation,
+                                          physicalRoom,
+                                          reservedRoom,
+                                          roomAssignments,
+                                        );
 
                                       return (
                                         <div
@@ -2638,25 +2795,69 @@ export default function ReservationsPage() {
                                                 ? ` · ${physicalRoom.name}`
                                                 : ""}
                                             </p>
-                                            {physicalRoom?.housekeepingStatus && (
-                                              <span
-                                                className={`rounded-full px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider ${
-                                                  physicalRoom.housekeepingStatus === "CLEAN"
-                                                    ? "bg-green-100 text-green-800"
-                                                    : "bg-amber-100 text-amber-800"
-                                                }`}
-                                              >
-                                                {physicalRoom.housekeepingStatus}
-                                              </span>
-                                            )}
+                                            <div className="flex items-center gap-2">
+                                              {physicalRoom?.housekeepingStatus && (
+                                                <span
+                                                  className={`rounded-full px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider ${
+                                                    physicalRoom.housekeepingStatus === "CLEAN"
+                                                      ? "bg-green-100 text-green-800"
+                                                      : "bg-amber-100 text-amber-800"
+                                                  }`}
+                                                >
+                                                  {physicalRoom.housekeepingStatus}
+                                                </span>
+                                              )}
+                                              {assignment.status === "ASSIGNED" &&
+                                                ["PENDING", "CONFIRMED"].includes(
+                                                  selectedReservation.status,
+                                                ) &&
+                                                physicalRoom?.status !== "OCCUPIED" &&
+                                                releaseEligibility.allowed && (
+                                                  <button
+                                                    type="button"
+                                                    disabled={
+                                                      releasing ||
+                                                      isCurrentReservationUncertain ||
+                                                      uncertainReleaseIds.has(assignment.id)
+                                                    }
+                                                    onClick={() => {
+                                                      setReleaseError("");
+                                                      setReleasingAssignment(assignment);
+                                                      setReleasingReservationRoom(reservedRoom);
+                                                      setShowReleaseModal(true);
+                                                    }}
+                                                    aria-label={`Release room ${physicalRoom?.roomNumber ?? ""} assignment`}
+                                                    className="rounded-full border border-[#dce2d9] bg-white px-3 py-1 text-[11px] font-medium text-[#8c3327] hover:bg-red-50 transition disabled:opacity-50 disabled:cursor-not-allowed"
+                                                  >
+                                                    Release assignment
+                                                  </button>
+                                                )}
+                                            </div>
                                           </div>
                                           <p className="mt-1 text-xs text-[#748077]">
-                                            Full stay: {formatDate(assignment.assignedFrom)} –{" "}
+                                            Assigned dates: {formatDate(assignment.assignedFrom)} –{" "}
                                             {formatDate(assignment.assignedUntil)}
                                           </p>
-                                          <p className="mt-0.5 text-xs text-[#89938b]">
-                                            Status: {assignment.status.replaceAll("_", " ")}
-                                          </p>
+                                          <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-[#89938b]">
+                                            <span>
+                                              Status: {assignment.status.replaceAll("_", " ")}
+                                            </span>
+                                            <span>
+                                              Reservation-room link:{" "}
+                                              <span className="font-mono">
+                                                {reservedRoom.id.slice(0, 8)}…
+                                              </span>
+                                            </span>
+                                          </div>
+                                          {!releaseEligibility.allowed &&
+                                            assignment.status === "ASSIGNED" &&
+                                            ["PENDING", "CONFIRMED"].includes(
+                                              selectedReservation.status,
+                                            ) && (
+                                              <p className="mt-1.5 text-[11px] text-[#748077] leading-relaxed">
+                                                Changing this assigned room requires a dedicated room-reassignment workflow. The current backend protects reserved room coverage and cannot release or replace this assignment through the two existing actions.
+                                              </p>
+                                            )}
                                         </div>
                                       );
                                     })}
@@ -2803,13 +3004,66 @@ export default function ReservationsPage() {
                       (g) => g.id === selectedReservation.primaryGuestId,
                     )?.name ?? "Guest",
                 }}
+                onFolioStateChange={setFolioSnapshot}
               />
 
               {/* Front Desk Operations Section */}
-              <div className="border-t border-[#e8ebe5] pt-6">
+              <div className="border-t border-[#e8ebe5] pt-6 space-y-4">
                 <h3 className="mb-3 text-sm font-semibold text-[#294638]">
                   Front desk operations
                 </h3>
+
+                {selectedReservation.status === "CANCELLED" && (
+                  <div className="rounded-xl border border-red-200 bg-red-50/60 p-4 space-y-1.5">
+                    <div className="flex items-center gap-2">
+                      <span className="inline-block h-2.5 w-2.5 rounded-full bg-red-500" />
+                      <p className="text-xs font-semibold uppercase tracking-wider text-red-800">
+                        Reservation Cancelled
+                      </p>
+                    </div>
+                    <p className="text-xs text-red-900/80">
+                      This reservation is cancelled. Held room inventory and physical room assignments were released. Posted folio transactions, if any, require separate accounting handling.
+                    </p>
+                  </div>
+                )}
+
+                {(() => {
+                  const bookingSource = bookingSources.find(
+                    (source) => source.id === selectedReservation.bookingSourceId
+                  );
+                  if (!canCancelReservation(selectedReservation, bookingSource)) {
+                    return null;
+                  }
+                  return (
+                    <div className="rounded-xl border border-red-200 bg-red-50/40 p-4 space-y-3">
+                      <div>
+                        <p className="text-xs font-semibold uppercase tracking-wider text-[#8c3327]">
+                          Cancel Direct Reservation
+                        </p>
+                        <p className="mt-1 text-xs text-[#59675e] leading-relaxed">
+                          Cancelling releases held room inventory and any active physical room assignments. It does not automatically refund guest payments or reverse posted folio entries.
+                        </p>
+                      </div>
+                      <div className="flex items-center justify-between gap-3">
+                        <p className="text-xs text-[#748077]">
+                          Eligible {selectedReservation.status} DIRECT booking
+                        </p>
+                        <button
+                          type="button"
+                          disabled={cancelling || isCurrentReservationUncertain}
+                          onClick={() => {
+                            setActionError("");
+                            setShowCancelModal(true);
+                          }}
+                          aria-label="Cancel this direct reservation"
+                          className="rounded-full border border-[#8c3327] bg-white px-4 py-1.5 text-xs font-medium text-[#8c3327] hover:bg-red-50 transition disabled:opacity-50 disabled:cursor-not-allowed"
+                        >
+                          Cancel reservation
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })()}
 
                 {selectedReservation.status === "CONFIRMED" && (() => {
                   const completeness = evaluateReservationAssignmentCompleteness(
@@ -3173,6 +3427,270 @@ export default function ReservationsPage() {
                       className="rounded-full bg-[#294638] px-5 py-2 text-xs font-medium text-white hover:bg-[#20382c] transition shadow-sm disabled:opacity-50 disabled:cursor-not-allowed"
                     >
                       {confirming ? "Confirming…" : "Confirm Reservation"}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Cancel Direct Reservation Confirmation Dialog */}
+            {showCancelModal && (
+              <div
+                className="fixed inset-0 z-60 flex items-center justify-center bg-black/50 p-4"
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="cancel-dialog-title"
+                aria-describedby="cancel-dialog-description"
+                onKeyDown={(e) => {
+                  if (e.key === "Escape" && !cancelling) {
+                    setShowCancelModal(false);
+                  }
+                }}
+              >
+                <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl space-y-4">
+                  <div className="flex items-start justify-between">
+                    <div>
+                      <p className="text-xs font-semibold uppercase tracking-wider text-[#8c3327]">
+                        Reservation Cancellation
+                      </p>
+                      <h3 id="cancel-dialog-title" className="mt-1 font-serif text-xl text-[#24382e]">
+                        Cancel Direct Reservation
+                      </h3>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={cancelling}
+                      onClick={() => setShowCancelModal(false)}
+                      className="text-xl text-[#59675e] hover:text-[#24382e] disabled:opacity-50"
+                      aria-label="Close reservation cancellation dialog"
+                    >
+                      ×
+                    </button>
+                  </div>
+
+                  <div className="space-y-2 rounded-xl bg-[#f8f9f6] p-3 text-xs text-[#435448]">
+                    <div className="flex justify-between">
+                      <span className="text-[#89938b]">Guest:</span>
+                      <span className="font-medium text-[#24382e]">
+                        {guests.find((g) => g.id === selectedReservation.primaryGuestId)?.name ?? "Guest"}
+                      </span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-[#89938b]">Stay dates:</span>
+                      <span>{formatDate(selectedReservation.checkInDate)} – {formatDate(selectedReservation.checkOutDate)}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-[#89938b]">Current status:</span>
+                      <span className="font-semibold text-[#24382e]">{selectedReservation.status}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-[#89938b]">Reservation ID:</span>
+                      <span className="font-mono">{selectedReservation.id.slice(0, 8)}…</span>
+                    </div>
+                  </div>
+
+                  <p id="cancel-dialog-description" className="text-xs text-[#59675e] leading-relaxed">
+                    Cancelling this reservation releases held room-type inventory and releases any active physical room assignments ({roomAssignments.filter((a) => a.status === "ASSIGNED").length} active).{" "}
+                    <strong className="font-semibold text-[#24382e]">
+                      Cancellation does not automatically refund guest payments.
+                    </strong>
+                  </p>
+
+                  {folioSnapshot?.reservationId === selectedReservation.id &&
+                    (folioSnapshot.hasFinancialTransactions || folioSnapshot.hasFolio) && (
+                    <div role="alert" className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900 space-y-1">
+                      <p className="font-semibold">
+                        Financial Warning: Posted Folio / Accounting Records Present
+                      </p>
+                      <p className="leading-relaxed">
+                        Cancelling this reservation will not reverse posted folio receipts, advance liabilities, earned room charges, or balances. Any financial adjustments or refunds require separate authorized accounting handling.
+                      </p>
+                    </div>
+                  )}
+
+                  {actionError && (
+                    <div role="alert" aria-live="polite" className="rounded-xl bg-red-50 p-3 text-xs text-red-700 border border-red-200 space-y-2">
+                      <div>
+                        <p className="font-semibold">Cancellation could not be completed:</p>
+                        <p className="mt-0.5">{actionError}</p>
+                      </div>
+                      {isCurrentReservationUncertain && (
+                        <div className="pt-1">
+                          <p className="text-amber-800">
+                            The outcome is uncertain. Refresh reservation and assignment state before retrying.
+                          </p>
+                          <button
+                            type="button"
+                            disabled={refreshingReservation}
+                            onClick={handleRefreshSelectedReservation}
+                            className="mt-2 rounded-lg bg-white px-3 py-1 text-xs font-medium text-[#24382e] border border-[#dce2d9] hover:bg-[#f5f6f3] disabled:opacity-50"
+                          >
+                            {refreshingReservation ? "Refreshing state…" : "Refresh reservation state"}
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  <div className="flex items-center justify-end gap-3 pt-2">
+                    <button
+                      type="button"
+                      disabled={cancelling}
+                      onClick={() => setShowCancelModal(false)}
+                      className="rounded-full border border-[#dce2d9] bg-white px-4 py-2 text-xs font-medium text-[#435448] hover:bg-[#f5f6f3] disabled:opacity-50"
+                    >
+                      Keep Reservation
+                    </button>
+                    <button
+                      type="button"
+                      disabled={cancelling || isCurrentReservationUncertain}
+                      onClick={handleCancelSubmit}
+                      aria-label="Confirm reservation cancellation now"
+                      className="rounded-full bg-[#8c3327] px-5 py-2 text-xs font-medium text-white hover:bg-[#73291f] transition shadow-sm disabled:opacity-50 disabled:cursor-not-allowed"
+                    >
+                      {cancelling ? "Cancelling…" : "Confirm Cancellation"}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Release Room Assignment Confirmation Dialog */}
+            {showReleaseModal && releasingAssignment && (
+              <div
+                className="fixed inset-0 z-60 flex items-center justify-center bg-black/50 p-4"
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="release-dialog-title"
+                aria-describedby="release-dialog-description"
+                onKeyDown={(e) => {
+                  if (e.key === "Escape" && !releasing) {
+                    setShowReleaseModal(false);
+                    setReleasingAssignment(null);
+                    setReleasingReservationRoom(null);
+                  }
+                }}
+              >
+                <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl space-y-4">
+                  <div className="flex items-start justify-between">
+                    <div>
+                      <p className="text-xs font-semibold uppercase tracking-wider text-[#8c3327]">
+                        Physical Room Assignment
+                      </p>
+                      <h3 id="release-dialog-title" className="mt-1 font-serif text-xl text-[#24382e]">
+                        Release Room Assignment
+                      </h3>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={releasing}
+                      onClick={() => {
+                        setShowReleaseModal(false);
+                        setReleasingAssignment(null);
+                        setReleasingReservationRoom(null);
+                      }}
+                      className="text-xl text-[#59675e] hover:text-[#24382e] disabled:opacity-50"
+                      aria-label="Close release room assignment dialog"
+                    >
+                      ×
+                    </button>
+                  </div>
+
+                  {(() => {
+                    const targetRoom = physicalRooms.find(
+                      (r) => r.id === releasingAssignment.roomId
+                    );
+                    const targetType = releasingReservationRoom
+                      ? roomTypes.find((t) => t.id === releasingReservationRoom.roomTypeId)
+                      : undefined;
+                    return (
+                      <div className="space-y-2 rounded-xl bg-[#f8f9f6] p-3 text-xs text-[#435448]">
+                        <div className="flex justify-between">
+                          <span className="text-[#89938b]">Physical room:</span>
+                          <span className="font-semibold text-[#24382e]">
+                            Room {targetRoom?.roomNumber ?? "unavailable"}
+                            {targetRoom?.name ? ` · ${targetRoom.name}` : ""}
+                          </span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span className="text-[#89938b]">Room type:</span>
+                          <span>{targetType?.name ?? "Reserved unit"}</span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span className="text-[#89938b]">Assigned dates:</span>
+                          <span>
+                            {formatDate(releasingAssignment.assignedFrom)} –{" "}
+                            {formatDate(releasingAssignment.assignedUntil)}
+                          </span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span className="text-[#89938b]">Assignment status:</span>
+                          <span className="font-medium">{releasingAssignment.status}</span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span className="text-[#89938b]">Reservation-room link:</span>
+                          <span className="font-mono">
+                            {releasingAssignment.reservationRoomId.slice(0, 8)}…
+                          </span>
+                        </div>
+                      </div>
+                    );
+                  })()}
+
+                  <p id="release-dialog-description" className="text-xs text-[#59675e] leading-relaxed">
+                    Releasing this assignment removes this physical room lock while leaving remaining covered room assignments active. This is not an atomic room swap and will not automatically assign another physical room.
+                  </p>
+
+                  {releaseError && (
+                    <div role="alert" aria-live="polite" className="rounded-xl bg-red-50 p-3 text-xs text-red-700 border border-red-200 space-y-2">
+                      <div>
+                        <p className="font-semibold">Release could not be completed:</p>
+                        <p className="mt-0.5">{releaseError}</p>
+                      </div>
+                      {(isCurrentReservationUncertain ||
+                        uncertainReleaseIds.has(releasingAssignment.id)) && (
+                        <div className="pt-1">
+                          <p className="text-amber-800">
+                            The outcome is uncertain. Refresh authoritative assignment status before retrying.
+                          </p>
+                          <button
+                            type="button"
+                            disabled={refreshingReservation}
+                            onClick={handleRefreshSelectedReservation}
+                            className="mt-2 rounded-lg bg-white px-3 py-1 text-xs font-medium text-[#24382e] border border-[#dce2d9] hover:bg-[#f5f6f3] disabled:opacity-50"
+                          >
+                            {refreshingReservation ? "Refreshing state…" : "Refresh assignment state"}
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  <div className="flex items-center justify-end gap-3 pt-2">
+                    <button
+                      type="button"
+                      disabled={releasing}
+                      onClick={() => {
+                        setShowReleaseModal(false);
+                        setReleasingAssignment(null);
+                        setReleasingReservationRoom(null);
+                      }}
+                      className="rounded-full border border-[#dce2d9] bg-white px-4 py-2 text-xs font-medium text-[#435448] hover:bg-[#f5f6f3] disabled:opacity-50"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      disabled={
+                        releasing ||
+                        isCurrentReservationUncertain ||
+                        uncertainReleaseIds.has(releasingAssignment.id)
+                      }
+                      onClick={handleReleaseAssignmentSubmit}
+                      aria-label="Confirm release room assignment"
+                      className="rounded-full bg-[#8c3327] px-5 py-2 text-xs font-medium text-white hover:bg-[#73291f] transition shadow-sm disabled:opacity-50 disabled:cursor-not-allowed"
+                    >
+                      {releasing ? "Releasing…" : "Release Assignment"}
                     </button>
                   </div>
                 </div>
