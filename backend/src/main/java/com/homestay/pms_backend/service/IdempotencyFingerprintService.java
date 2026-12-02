@@ -223,6 +223,41 @@ public class IdempotencyFingerprintService {
         return sha256Hex(sb.toString());
     }
 
+    public String generateDepreciationPolicyFingerprint(
+            UUID propertyId,
+            com.homestay.pms_backend.dto.request.PropertyDepreciationPolicyCreateRequest request
+    ) {
+        StringBuilder sb = new StringBuilder();
+        appendField(sb, "propertyId", normalizeUuid(propertyId));
+        if (request != null) {
+            appendField(sb, "status", normalizeEnum(request.getStatus()));
+            appendField(sb, "partialMonthConvention", normalizeEnum(request.getPartialMonthConvention()));
+            appendField(sb, "idleAssetTreatment", normalizeEnum(request.getIdleAssetTreatment()));
+            appendField(sb, "effectiveDate", normalizeDate(request.getEffectiveDate()));
+            appendField(sb, "supportingPolicyReference", normalizeString(request.getSupportingPolicyReference()));
+            appendField(sb, "approvalRationale", normalizeString(request.getApprovalRationale()));
+        }
+        return sha256Hex(sb.toString());
+    }
+
+    public String generateFixedAssetDepreciationFingerprint(
+            UUID propertyId,
+            UUID assetId,
+            com.homestay.pms_backend.dto.request.FixedAssetDepreciationCreateRequest request
+    ) {
+        StringBuilder sb = new StringBuilder();
+        appendField(sb, "propertyId", normalizeUuid(propertyId));
+        appendField(sb, "assetId", normalizeUuid(assetId));
+        if (request != null) {
+            LocalDate normalizedMonth = request.getDepreciationMonth() != null
+                    ? request.getDepreciationMonth().withDayOfMonth(1)
+                    : null;
+            appendField(sb, "depreciationMonth", normalizeDate(normalizedMonth));
+            appendField(sb, "accountingDate", normalizeDate(request.getAccountingDate()));
+        }
+        return sha256Hex(sb.toString());
+    }
+
     private void appendField(StringBuilder sb, String fieldName, String value) {
         sb.append(fieldName).append(":");
         if (value == null) {
