@@ -168,6 +168,61 @@ public class IdempotencyFingerprintService {
         return sha256Hex(sb.toString());
     }
 
+    public String generateAssetPolicyFingerprint(
+            UUID propertyId,
+            com.homestay.pms_backend.dto.request.PropertyAssetPolicyCreateRequest request
+    ) {
+        StringBuilder sb = new StringBuilder();
+        appendField(sb, "propertyId", normalizeUuid(propertyId));
+        if (request != null) {
+            appendField(sb, "capitalizationStatus", normalizeEnum(request.getCapitalizationStatus()));
+            appendField(sb, "taxBasisStatus", normalizeEnum(request.getTaxBasisStatus()));
+            appendField(sb, "capitalizationThresholdAmount", normalizeDecimal(request.getCapitalizationThresholdAmount()));
+            appendField(sb, "capitalizationRuleSummary", normalizeString(request.getCapitalizationRuleSummary()));
+            appendField(sb, "repairsVsCapitalPolicy", normalizeString(request.getRepairsVsCapitalPolicy()));
+            appendField(sb, "inServiceDatePolicy", normalizeString(request.getInServiceDatePolicy()));
+            appendField(sb, "salvageValuePolicy", normalizeString(request.getSalvageValuePolicy()));
+            appendField(sb, "defaultDepreciationMethod", normalizeEnum(request.getDefaultDepreciationMethod()));
+            if (request.getCategoryUsefulLivesMonths() != null) {
+                request.getCategoryUsefulLivesMonths().entrySet().stream()
+                        .sorted(java.util.Map.Entry.comparingByKey(Comparator.comparing(Enum::name)))
+                        .forEach(e -> appendField(sb, "life." + e.getKey().name(), e.getValue() != null ? e.getValue().toString() : null));
+            }
+            appendField(sb, "supportingPolicyReference", normalizeString(request.getSupportingPolicyReference()));
+            appendField(sb, "effectiveDate", normalizeDate(request.getEffectiveDate()));
+        }
+        return sha256Hex(sb.toString());
+    }
+
+    public String generateFixedAssetFingerprint(
+            UUID propertyId,
+            com.homestay.pms_backend.dto.request.FixedAssetCreateRequest request
+    ) {
+        StringBuilder sb = new StringBuilder();
+        appendField(sb, "propertyId", normalizeUuid(propertyId));
+        if (request != null) {
+            appendField(sb, "assetName", normalizeString(request.getAssetName()));
+            appendField(sb, "assetCategory", normalizeEnum(request.getAssetCategory()));
+            appendField(sb, "description", normalizeString(request.getDescription()));
+            appendField(sb, "acquisitionMethod", normalizeEnum(request.getAcquisitionMethod()));
+            appendField(sb, "acquisitionDate", normalizeDate(request.getAcquisitionDate()));
+            appendField(sb, "inServiceDate", normalizeDate(request.getInServiceDate()));
+            appendField(sb, "accountingDate", normalizeDate(request.getAccountingDate()));
+            appendField(sb, "acquisitionCost", normalizeDecimal(request.getAcquisitionCost()));
+            appendField(sb, "salvageValue", normalizeDecimal(request.getSalvageValue()));
+            appendField(sb, "usefulLifeMonths", request.getUsefulLifeMonths() != null ? request.getUsefulLifeMonths().toString() : null);
+            appendField(sb, "depreciationMethod", normalizeEnum(request.getDepreciationMethod()));
+            appendField(sb, "currency", normalizeString(request.getCurrency()));
+            appendField(sb, "vendorId", normalizeUuid(request.getVendorId()));
+            appendField(sb, "roomId", normalizeUuid(request.getRoomId()));
+            appendField(sb, "locationLabel", normalizeString(request.getLocationLabel()));
+            appendField(sb, "externalReference", normalizeString(request.getExternalReference()));
+            appendField(sb, "evidenceReference", normalizeString(request.getEvidenceReference()));
+            appendField(sb, "verificationNotes", normalizeString(request.getVerificationNotes()));
+        }
+        return sha256Hex(sb.toString());
+    }
+
     private void appendField(StringBuilder sb, String fieldName, String value) {
         sb.append(fieldName).append(":");
         if (value == null) {

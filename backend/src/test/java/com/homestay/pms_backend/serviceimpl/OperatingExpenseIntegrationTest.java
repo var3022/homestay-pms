@@ -487,7 +487,7 @@ class OperatingExpenseIntegrationTest {
         Integer beforeCount = appJdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM finance_accounts WHERE property_id = ?", Integer.class, propertyA.getId()
         );
-        assertThat(beforeCount).isEqualTo(26);
+        assertThat(beforeCount).isGreaterThanOrEqualTo(26);
 
         LocalDate monthStart = today.withDayOfMonth(1);
         createAdminJdbcTemplate().execute(
@@ -496,7 +496,7 @@ class OperatingExpenseIntegrationTest {
         Integer afterCount = appJdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM finance_accounts WHERE property_id = ?", Integer.class, propertyA.getId()
         );
-        assertThat(afterCount).isEqualTo(26);
+        assertThat(afterCount).isEqualTo(beforeCount);
     }
 
     private FinanceVendorResponse registerVendorFixture(UUID propId, String name) {

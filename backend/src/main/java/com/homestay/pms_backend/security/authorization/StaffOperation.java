@@ -240,6 +240,25 @@ public enum StaffOperation {
     SUPPLIER_PAYMENT_MANAGE(Set.of(
             StaffRole.SUPER_ADMIN,
             StaffRole.PROPERTY_ADMIN
+    )),
+
+    /**
+     * Read property fixed-asset policies and fixed-asset register entries.
+     * Restricted to SUPER_ADMIN, PROPERTY_ADMIN, and ACCOUNTANT.
+     */
+    FIXED_ASSET_READ(Set.of(
+            StaffRole.SUPER_ADMIN,
+            StaffRole.PROPERTY_ADMIN,
+            StaffRole.ACCOUNTANT
+    )),
+
+    /**
+     * Approve property asset policies, register fixed-asset acquisitions, and update asset operational location.
+     * Restricted strictly to SUPER_ADMIN and PROPERTY_ADMIN.
+     */
+    FIXED_ASSET_MANAGE(Set.of(
+            StaffRole.SUPER_ADMIN,
+            StaffRole.PROPERTY_ADMIN
     ));
 
     private final Set<StaffRole> authorizedRoles;
