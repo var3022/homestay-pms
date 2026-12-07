@@ -386,6 +386,26 @@ export default function FinanceDashboardPage() {
             >
               ₹ &nbsp; Finance
             </Link>
+            <div className="hidden flex-col gap-1 pl-5 md:flex">
+              <Link
+                href="/dashboard/finance"
+                className="rounded-lg bg-[#294638] px-3 py-2 text-xs font-semibold text-white"
+              >
+                Finance Overview
+              </Link>
+              <Link
+                href="/dashboard/finance/profit-loss"
+                className="rounded-lg px-3 py-2 text-xs text-[#59675e] hover:bg-[#f3f5f1]"
+              >
+                Detailed Profit &amp; Loss
+              </Link>
+              <Link
+                href="/dashboard/finance/journal-entries"
+                className="rounded-lg px-3 py-2 text-xs text-[#59675e] hover:bg-[#f3f5f1]"
+              >
+                Journal Entries
+              </Link>
+            </div>
             <span
               aria-disabled="true"
               className="shrink-0 flex items-center justify-between rounded-lg px-4 py-3 text-sm text-[#9aa59d] cursor-not-allowed md:w-full"
@@ -450,7 +470,23 @@ export default function FinanceDashboardPage() {
               )}
             </div>
 
-            <div className="flex items-center gap-3">
+            <div className="flex flex-wrap items-center gap-2 sm:gap-3">
+              {(!errorState || errorState.kind !== "forbidden") && (
+                <>
+                  <Link
+                    href="/dashboard/finance/profit-loss"
+                    className="rounded-full border border-[#dce2d9] bg-white px-4 py-2 text-xs font-medium text-[#294638] transition hover:bg-[#f5f6f3]"
+                  >
+                    Detailed Profit &amp; Loss
+                  </Link>
+                  <Link
+                    href="/dashboard/finance/journal-entries"
+                    className="rounded-full border border-[#dce2d9] bg-white px-4 py-2 text-xs font-medium text-[#294638] transition hover:bg-[#f5f6f3]"
+                  >
+                    Journal Entries
+                  </Link>
+                </>
+              )}
               <button
                 type="button"
                 onClick={handleRefresh}

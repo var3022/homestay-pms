@@ -85,6 +85,94 @@ export interface FinanceDashboardResponse {
   reconciliation: FinanceReconciliation;
 }
 
+export interface FinanceProfitLossMetadata {
+  propertyId: string;
+  propertyName: string;
+  currency: string;
+  propertyTimezone: string;
+  from: string;
+  to: string;
+}
+
+export interface FinanceProfitLossAccountLine {
+  accountId: string;
+  accountCode: string;
+  accountName: string;
+  accountCategory: string;
+  standardMappingCode: string | null;
+  contra: boolean;
+  active: boolean;
+  netAmount: DecimalAmount;
+}
+
+export interface FinanceProfitLossResponse {
+  metadata: FinanceProfitLossMetadata;
+  revenueAccounts: FinanceProfitLossAccountLine[];
+  totalRevenue: DecimalAmount;
+  operatingExpenseAccounts: FinanceProfitLossAccountLine[];
+  operatingExpensesExcludingDepreciation: DecimalAmount;
+  depreciationAccounts: FinanceProfitLossAccountLine[];
+  depreciationExpense: DecimalAmount;
+  totalExpenses: DecimalAmount;
+  operatingResultBeforeDepreciation: DecimalAmount;
+  netAccountingProfit: DecimalAmount;
+}
+
+export interface FinanceJournalEntriesMetadata {
+  propertyId: string;
+  propertyName: string;
+  currency: string;
+  propertyTimezone: string;
+  from: string;
+  to: string;
+  accountCode: string | null;
+}
+
+export interface FinanceJournalLineItem {
+  id: string;
+  lineNumber: number;
+  accountId: string;
+  accountCode: string;
+  accountName: string;
+  accountType: string;
+  debitAmount: DecimalAmount;
+  creditAmount: DecimalAmount;
+  description: string | null;
+  reservationId: string | null;
+  guestId: string | null;
+  entityType: string | null;
+  entityId: string | null;
+}
+
+export interface FinanceJournalEntryItem {
+  id: string;
+  entryNumber: string;
+  accountingDate: string;
+  transactionDate: string;
+  entryType: string;
+  status: string;
+  currency: string;
+  description: string;
+  reference: string | null;
+  sourceType: string | null;
+  sourceId: string | null;
+  totalAmount: DecimalAmount;
+  reversalOfEntryId: string | null;
+  reversedByEntryId: string | null;
+  lines: FinanceJournalLineItem[];
+}
+
+export interface FinanceJournalEntriesResponse {
+  metadata: FinanceJournalEntriesMetadata;
+  page: number;
+  size: number;
+  totalElements: number;
+  totalPages: number;
+  hasNext: boolean;
+  hasPrevious: boolean;
+  entries: FinanceJournalEntryItem[];
+}
+
 const ISO_DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
 const MAX_CUSTOM_RANGE_DAYS = 1830;
 
@@ -131,6 +219,11 @@ export function normalizeDecimalToTwoPlaces(
   raw: DecimalAmount | null | undefined
 ): string | null {
   if (raw === null || raw === undefined) return null;
+  if (typeof raw === "number") {
+    if (!Number.isFinite(raw) || Math.abs(raw) > 90_071_992_547_409.91) {
+      return null;
+    }
+  }
   const str = typeof raw === "number" ? String(raw) : raw.trim();
   if (!str) return null;
 
@@ -311,4 +404,110 @@ export function formatIsoDateDisplay(iso: string): string {
   if (!ISO_DATE_REGEX.test(iso)) return iso;
   const [y, m, d] = iso.split("-");
   return `${d}/${m}/${y}`;
+}
+
+export const DEFAULT_JOURNAL_PAGE_SIZE = 25;
+export const MAX_JOURNAL_PAGE_SIZE = 100;
+export const JOURNAL_PAGE_SIZE_OPTIONS = [10, 25, 50, 100] as const;
+
+export function getIstTodayIso(
+  now = new Date(),
+  timeZone = "Asia/Kolkata"
+): string {
+  const safeZone = timeZone && timeZone.trim() ? timeZone.trim() : "Asia/Kolkata";
+  try {
+    return new Intl.DateTimeFormat("en-CA", {
+      timeZone: safeZone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).format(now);
+  } catch {
+    return new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Asia/Kolkata",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).format(now);
+  }
+}
+
+export function resolvePresetDateRange(
+  preset: Exclude<FinanceDashboardPreset, "CUSTOM">,
+  now = new Date(),
+  timeZone = "Asia/Kolkata"
+): { from: string; to: string } {
+  const today = getIstTodayIso(now, timeZone);
+  if (preset === "TODAY") {
+    return { from: today, to: today };
+  }
+  const [y, m] = today.split("-").map(Number);
+  if (preset === "THIS_MONTH") {
+    return {
+      from: `${String(y).padStart(4, "0")}-${String(m).padStart(2, "0")}-01`,
+      to: today,
+    };
+  }
+  const prevYear = m === 1 ? y - 1 : y;
+  const prevMonth = m === 1 ? 12 : m - 1;
+  const lastDay = new Date(Date.UTC(prevYear, prevMonth, 0)).getUTCDate();
+  const ym = `${String(prevYear).padStart(4, "0")}-${String(prevMonth).padStart(2, "0")}`;
+  return {
+    from: `${ym}-01`,
+    to: `${ym}-${String(lastDay).padStart(2, "0")}`,
+  };
+}
+
+export function parseStrictIntParam(
+  raw: string | null
+): number | null | "invalid" {
+  if (raw === null || raw.trim() === "") return null;
+  const trimmed = raw.trim();
+  if (!/^-?\d+$/.test(trimmed)) return "invalid";
+  const parsed = Number(trimmed);
+  if (!Number.isSafeInteger(parsed)) return "invalid";
+  return parsed;
+}
+
+export function validateJournalPagination(
+  pageRaw: string | null,
+  sizeRaw: string | null
+): { page: number | null; size: number | null; error: string | null } {
+  const page = parseStrictIntParam(pageRaw);
+  if (page === "invalid" || (page !== null && page < 0)) {
+    return {
+      page: null,
+      size: null,
+      error: "Parameter 'page' must be a non-negative integer.",
+    };
+  }
+
+  const size = parseStrictIntParam(sizeRaw);
+  if (
+    size === "invalid" ||
+    (size !== null && (size < 1 || size > MAX_JOURNAL_PAGE_SIZE))
+  ) {
+    return {
+      page: null,
+      size: null,
+      error: `Parameter 'size' must be an integer between 1 and ${MAX_JOURNAL_PAGE_SIZE}.`,
+    };
+  }
+
+  return { page, size, error: null };
+}
+
+export function isZeroActivityProfitLoss(data: FinanceProfitLossResponse): boolean {
+  const hasNonZeroLine = (lines: FinanceProfitLossAccountLine[]) =>
+    lines.some((l) => !isDecimalZero(l.netAmount));
+  return (
+    isDecimalZero(data.totalRevenue) &&
+    isDecimalZero(data.operatingExpensesExcludingDepreciation) &&
+    isDecimalZero(data.depreciationExpense) &&
+    isDecimalZero(data.totalExpenses) &&
+    isDecimalZero(data.netAccountingProfit) &&
+    !hasNonZeroLine(data.revenueAccounts) &&
+    !hasNonZeroLine(data.operatingExpenseAccounts) &&
+    !hasNonZeroLine(data.depreciationAccounts)
+  );
 }
