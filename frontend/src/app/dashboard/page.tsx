@@ -93,6 +93,7 @@ export default function DashboardPage() {
 
   const [lastRefreshedAt, setLastRefreshedAt] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<ActiveTab>("arrivals");
+  const [canViewFinance, setCanViewFinance] = useState(false);
 
   // Monotonic sequence token to discard stale out-of-order async responses
   const latestRequestIdRef = useRef(0);
@@ -104,12 +105,13 @@ export default function DashboardPage() {
     const reqId = ++latestRequestIdRef.current;
     setLoading(true);
 
-    const [roomsResult, roomTypesResult, reservationsResult, guestsResult] =
+    const [roomsResult, roomTypesResult, reservationsResult, guestsResult, sessionResult] =
       await Promise.allSettled([
         fetch("/api/rooms", { cache: "no-store" }).then(readResponse),
         fetch("/api/room-types", { cache: "no-store" }).then(readResponse),
         fetch("/api/reservations", { cache: "no-store" }).then(readResponse),
         fetch("/api/guests", { cache: "no-store" }).then(readResponse),
+        fetch("/api/auth/session", { cache: "no-store" }).then(readResponse),
       ]);
 
     // Check if this request was superseded by a newer refresh trigger
@@ -182,6 +184,44 @@ export default function DashboardPage() {
     // Only update timestamp if at least one core dataset succeeded
     if (coreSucceeded) {
       setLastRefreshedAt(new Date().toISOString());
+    }
+
+    // Backend-authoritative finance role check (200 for SUPER_ADMIN/PROPERTY_ADMIN/ACCOUNTANT, 403 for RECEPTIONIST/VIEWER)
+    const sessionPropId =
+      sessionResult.status === "fulfilled" &&
+      sessionResult.value &&
+      typeof sessionResult.value === "object"
+        ? (sessionResult.value as { propertyId?: string | null }).propertyId
+        : null;
+    const distinctRoomProps = new Set(
+      roomsResult.status === "fulfilled"
+        ? unwrapResponseList<PhysicalRoom>(roomsResult.value)
+            .map((r) => r.propertyId)
+            .filter((id): id is string => Boolean(id))
+        : []
+    );
+    const probePropertyId =
+      sessionPropId ||
+      (distinctRoomProps.size === 1 ? [...distinctRoomProps][0] : null);
+    if (probePropertyId) {
+      fetch(
+        `/api/properties/${encodeURIComponent(
+          probePropertyId
+        )}/finance/dashboard?preset=TODAY`,
+        { cache: "no-store" }
+      )
+        .then((res) => {
+          if (reqId === latestRequestIdRef.current) {
+            setCanViewFinance(res.ok);
+          }
+        })
+        .catch(() => {
+          if (reqId === latestRequestIdRef.current) {
+            setCanViewFinance(false);
+          }
+        });
+    } else {
+      setCanViewFinance(false);
     }
 
     setLoading(false);
@@ -312,6 +352,14 @@ export default function DashboardPage() {
             >
               ⌂ &nbsp; Rooms &amp; Housekeeping
             </Link>
+            {canViewFinance && (
+              <Link
+                href="/dashboard/finance"
+                className="shrink-0 rounded-lg px-4 py-3 text-sm text-[#59675e] hover:bg-[#f3f5f1] md:w-full"
+              >
+                ₹ &nbsp; Finance
+              </Link>
+            )}
             <span
               aria-disabled="true"
               className="shrink-0 flex items-center justify-between rounded-lg px-4 py-3 text-sm text-[#9aa59d] cursor-not-allowed md:w-full"

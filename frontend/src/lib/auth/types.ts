@@ -31,4 +31,5 @@ export interface BackendRefreshResponse {
 export interface ClientSessionResponse {
   authenticated: boolean;
   user: StaffUser | null;
+  propertyId?: string | null;
 }

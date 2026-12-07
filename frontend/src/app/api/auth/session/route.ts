@@ -26,6 +26,7 @@ export async function GET(request: Request) {
     {
       authenticated: true,
       user: currentSession.staff,
+      propertyId: process.env.PMS_PROPERTY_ID?.trim() || null,
     },
     {
       status: 200,
