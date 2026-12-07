@@ -1,6 +1,8 @@
 package com.homestay.pms_backend.service;
 
 import com.homestay.pms_backend.dto.response.FinanceDashboardResponse;
+import com.homestay.pms_backend.dto.response.FinanceJournalEntriesResponse;
+import com.homestay.pms_backend.dto.response.FinanceProfitLossResponse;
 
 import java.util.UUID;
 
@@ -15,5 +17,20 @@ public interface FinanceReportingService {
             String from,
             String to,
             String asOf
+    );
+
+    FinanceProfitLossResponse getProfitLoss(
+            UUID propertyId,
+            String from,
+            String to
+    );
+
+    FinanceJournalEntriesResponse getJournalEntries(
+            UUID propertyId,
+            String from,
+            String to,
+            String accountCode,
+            Integer page,
+            Integer size
     );
 }

@@ -1,6 +1,8 @@
 package com.homestay.pms_backend.controller;
 
 import com.homestay.pms_backend.dto.response.FinanceDashboardResponse;
+import com.homestay.pms_backend.dto.response.FinanceJournalEntriesResponse;
+import com.homestay.pms_backend.dto.response.FinanceProfitLossResponse;
 import com.homestay.pms_backend.security.authorization.FinanceReportingAuthorizationGuard;
 import com.homestay.pms_backend.service.FinanceReportingService;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -43,5 +45,30 @@ public class FinanceReportingController {
     ) {
         authorizationGuard.requireFinanceReportRead(propertyId);
         return ResponseEntity.ok(financeReportingService.getDashboard(propertyId, preset, from, to, asOf));
+    }
+
+    @GetMapping("/profit-loss")
+    public ResponseEntity<FinanceProfitLossResponse> getProfitLoss(
+            @PathVariable UUID propertyId,
+            @RequestParam(value = "from", required = false) String from,
+            @RequestParam(value = "to", required = false) String to
+    ) {
+        authorizationGuard.requireFinanceReportRead(propertyId);
+        return ResponseEntity.ok(financeReportingService.getProfitLoss(propertyId, from, to));
+    }
+
+    @GetMapping("/journal-entries")
+    public ResponseEntity<FinanceJournalEntriesResponse> getJournalEntries(
+            @PathVariable UUID propertyId,
+            @RequestParam(value = "from", required = false) String from,
+            @RequestParam(value = "to", required = false) String to,
+            @RequestParam(value = "accountCode", required = false) String accountCode,
+            @RequestParam(value = "page", required = false) Integer page,
+            @RequestParam(value = "size", required = false) Integer size
+    ) {
+        authorizationGuard.requireFinanceReportRead(propertyId);
+        return ResponseEntity.ok(
+                financeReportingService.getJournalEntries(propertyId, from, to, accountCode, page, size)
+        );
     }
 }

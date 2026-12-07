@@ -1,6 +1,8 @@
 package com.homestay.pms_backend.serviceimpl;
 
 import com.homestay.pms_backend.dto.response.FinanceDashboardResponse;
+import com.homestay.pms_backend.dto.response.FinanceJournalEntriesResponse;
+import com.homestay.pms_backend.dto.response.FinanceProfitLossResponse;
 import com.homestay.pms_backend.entity.Property;
 import com.homestay.pms_backend.enums.FinanceDashboardPreset;
 import com.homestay.pms_backend.exception.BusinessValidationException;
@@ -20,7 +22,10 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.format.DateTimeParseException;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -37,6 +42,9 @@ import java.util.UUID;
 public class FinanceReportingServiceImpl implements FinanceReportingService {
 
     private static final long MAX_CUSTOM_RANGE_DAYS = 1830L;
+    private static final int DEFAULT_JOURNAL_PAGE = 0;
+    private static final int DEFAULT_JOURNAL_PAGE_SIZE = 25;
+    private static final int MAX_JOURNAL_PAGE_SIZE = 100;
 
     private static final String MAPPING_CASH = "USALI_CASH";
     private static final String MAPPING_BANK = "USALI_BANK_MAIN";
@@ -251,6 +259,173 @@ public class FinanceReportingServiceImpl implements FinanceReportingService {
         return response;
     }
 
+    @Override
+    @Transactional(readOnly = true)
+    public FinanceProfitLossResponse getProfitLoss(
+            UUID propertyId,
+            String fromRaw,
+            String toRaw
+    ) {
+        Property property = propertyRepository.findById(propertyId)
+                .orElseThrow(() -> new ResourceNotFoundException("Property not found with id: " + propertyId));
+
+        ZoneId propertyZone = resolvePropertyZone(property);
+        String baseCurrency = loadFinancialCurrency(propertyId);
+        DateRange range = resolveRequiredDateRange(fromRaw, toRaw);
+
+        List<AccountAggregateRow> rows = queryAccountAggregates(
+                propertyId,
+                range.from(),
+                range.to(),
+                range.to(),
+                range.to()
+        );
+        validateRequiredMappings(propertyId, rows);
+
+        List<FinanceProfitLossResponse.AccountLine> revenueAccounts = new ArrayList<>();
+        List<FinanceProfitLossResponse.AccountLine> operatingExpenseAccounts = new ArrayList<>();
+        List<FinanceProfitLossResponse.AccountLine> depreciationAccounts = new ArrayList<>();
+
+        BigDecimal totalRevenue = zero();
+        BigDecimal operatingExpensesExcludingDepreciation = zero();
+        BigDecimal depreciationExpense = zero();
+
+        List<AccountAggregateRow> sortedRows = rows.stream()
+                .sorted(Comparator.comparing(AccountAggregateRow::accountCode))
+                .toList();
+
+        for (AccountAggregateRow row : sortedRows) {
+            if ("REVENUE".equals(row.accountType())) {
+                BigDecimal net = row.periodCreditMinusDebit();
+                totalRevenue = totalRevenue.add(net);
+                if (row.active() || row.hasPeriodActivity()) {
+                    revenueAccounts.add(toProfitLossAccountLine(row, net));
+                }
+            } else if ("EXPENSE".equals(row.accountType())) {
+                BigDecimal net = row.periodDebitMinusCredit();
+                if (MAPPING_DEPRECIATION_EXP.equals(row.standardMappingCode())) {
+                    depreciationExpense = depreciationExpense.add(net);
+                    if (row.active() || row.hasPeriodActivity()) {
+                        depreciationAccounts.add(toProfitLossAccountLine(row, net));
+                    }
+                } else {
+                    operatingExpensesExcludingDepreciation = operatingExpensesExcludingDepreciation.add(net);
+                    if (row.active() || row.hasPeriodActivity()) {
+                        operatingExpenseAccounts.add(toProfitLossAccountLine(row, net));
+                    }
+                }
+            }
+        }
+
+        totalRevenue = scale(totalRevenue);
+        operatingExpensesExcludingDepreciation = scale(operatingExpensesExcludingDepreciation);
+        depreciationExpense = scale(depreciationExpense);
+        BigDecimal totalExpenses = scale(operatingExpensesExcludingDepreciation.add(depreciationExpense));
+        BigDecimal operatingResultBeforeDepreciation = scale(
+                totalRevenue.subtract(operatingExpensesExcludingDepreciation)
+        );
+        BigDecimal netAccountingProfit = scale(operatingResultBeforeDepreciation.subtract(depreciationExpense));
+
+        FinanceProfitLossResponse.Metadata metadata = new FinanceProfitLossResponse.Metadata();
+        metadata.setPropertyId(property.getId());
+        metadata.setPropertyName(property.getName());
+        metadata.setCurrency(baseCurrency);
+        metadata.setPropertyTimezone(propertyZone.getId());
+        metadata.setFrom(range.from());
+        metadata.setTo(range.to());
+
+        FinanceProfitLossResponse response = new FinanceProfitLossResponse();
+        response.setMetadata(metadata);
+        response.setRevenueAccounts(revenueAccounts);
+        response.setTotalRevenue(totalRevenue);
+        response.setOperatingExpenseAccounts(operatingExpenseAccounts);
+        response.setOperatingExpensesExcludingDepreciation(operatingExpensesExcludingDepreciation);
+        response.setDepreciationAccounts(depreciationAccounts);
+        response.setDepreciationExpense(depreciationExpense);
+        response.setTotalExpenses(totalExpenses);
+        response.setOperatingResultBeforeDepreciation(operatingResultBeforeDepreciation);
+        response.setNetAccountingProfit(netAccountingProfit);
+        return response;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public FinanceJournalEntriesResponse getJournalEntries(
+            UUID propertyId,
+            String fromRaw,
+            String toRaw,
+            String accountCodeRaw,
+            Integer pageRaw,
+            Integer sizeRaw
+    ) {
+        Property property = propertyRepository.findById(propertyId)
+                .orElseThrow(() -> new ResourceNotFoundException("Property not found with id: " + propertyId));
+
+        ZoneId propertyZone = resolvePropertyZone(property);
+        String baseCurrency = loadFinancialCurrency(propertyId);
+        DateRange range = resolveRequiredDateRange(fromRaw, toRaw);
+
+        int page = pageRaw == null ? DEFAULT_JOURNAL_PAGE : pageRaw;
+        int size = sizeRaw == null ? DEFAULT_JOURNAL_PAGE_SIZE : sizeRaw;
+        if (page < 0) {
+            throw new BusinessValidationException("Parameter 'page' must be greater than or equal to 0.");
+        }
+        if (size <= 0 || size > MAX_JOURNAL_PAGE_SIZE) {
+            throw new BusinessValidationException(
+                    "Parameter 'size' must be between 1 and " + MAX_JOURNAL_PAGE_SIZE + "."
+            );
+        }
+
+        String normalizedAccountCode = null;
+        UUID filterAccountId = null;
+        if (accountCodeRaw != null && !accountCodeRaw.isBlank()) {
+            normalizedAccountCode = accountCodeRaw.trim();
+            filterAccountId = resolvePropertyAccountId(propertyId, normalizedAccountCode);
+        }
+
+        long totalElements = countMatchingJournalEntries(propertyId, range.from(), range.to(), filterAccountId);
+        long totalPagesLong = totalElements == 0 ? 0L : (totalElements + size - 1L) / size;
+        int totalPages = totalPagesLong > Integer.MAX_VALUE ? Integer.MAX_VALUE : (int) totalPagesLong;
+        long offsetLong = (long) page * size;
+
+        List<FinanceJournalEntriesResponse.JournalEntryItem> entries;
+        if (totalElements == 0 || offsetLong >= totalElements) {
+            entries = List.of();
+        } else {
+            entries = queryPaginatedJournalEntries(
+                    propertyId,
+                    range.from(),
+                    range.to(),
+                    filterAccountId,
+                    size,
+                    offsetLong
+            );
+            if (!entries.isEmpty()) {
+                attachJournalLines(propertyId, entries);
+            }
+        }
+
+        FinanceJournalEntriesResponse.Metadata metadata = new FinanceJournalEntriesResponse.Metadata();
+        metadata.setPropertyId(property.getId());
+        metadata.setPropertyName(property.getName());
+        metadata.setCurrency(baseCurrency);
+        metadata.setPropertyTimezone(propertyZone.getId());
+        metadata.setFrom(range.from());
+        metadata.setTo(range.to());
+        metadata.setAccountCode(normalizedAccountCode);
+
+        FinanceJournalEntriesResponse response = new FinanceJournalEntriesResponse();
+        response.setMetadata(metadata);
+        response.setPage(page);
+        response.setSize(size);
+        response.setTotalElements(totalElements);
+        response.setTotalPages(totalPages);
+        response.setHasPrevious(page > 0);
+        response.setHasNext(page + 1 < totalPages);
+        response.setEntries(entries);
+        return response;
+    }
+
     private ZoneId resolvePropertyZone(Property property) {
         if (property.getTimezone() == null || property.getTimezone().isBlank()) {
             throw new BusinessValidationException("Property " + property.getId() + " does not have a configured timezone.");
@@ -289,16 +464,9 @@ public class FinanceReportingServiceImpl implements FinanceReportingService {
         LocalDate to;
 
         if (preset == FinanceDashboardPreset.CUSTOM) {
-            from = parseDate(fromRaw, "from", true);
-            to = parseDate(toRaw, "to", true);
-            if (from.isAfter(to)) {
-                throw new BusinessValidationException("'from' date (" + from + ") must not be after 'to' date (" + to + ").");
-            }
-            if (ChronoUnit.DAYS.between(from, to) > MAX_CUSTOM_RANGE_DAYS) {
-                throw new BusinessValidationException(
-                        "Custom date range must not exceed " + MAX_CUSTOM_RANGE_DAYS + " days."
-                );
-            }
+            DateRange customRange = resolveRequiredDateRange(fromRaw, toRaw);
+            from = customRange.from();
+            to = customRange.to();
         } else {
             if ((fromRaw != null && !fromRaw.isBlank()) || (toRaw != null && !toRaw.isBlank())) {
                 throw new BusinessValidationException("'from' and 'to' parameters are only valid when preset=CUSTOM.");
@@ -327,6 +495,226 @@ public class FinanceReportingServiceImpl implements FinanceReportingService {
         }
 
         return new ResolvedDateWindow(preset, from, to, asOf);
+    }
+
+    private DateRange resolveRequiredDateRange(String fromRaw, String toRaw) {
+        LocalDate from = parseDate(fromRaw, "from", true);
+        LocalDate to = parseDate(toRaw, "to", true);
+        if (from.isAfter(to)) {
+            throw new BusinessValidationException("'from' date (" + from + ") must not be after 'to' date (" + to + ").");
+        }
+        if (ChronoUnit.DAYS.between(from, to) > MAX_CUSTOM_RANGE_DAYS) {
+            throw new BusinessValidationException(
+                    "Custom date range must not exceed " + MAX_CUSTOM_RANGE_DAYS + " days."
+            );
+        }
+        return new DateRange(from, to);
+    }
+
+    private FinanceProfitLossResponse.AccountLine toProfitLossAccountLine(AccountAggregateRow row, BigDecimal net) {
+        FinanceProfitLossResponse.AccountLine line = new FinanceProfitLossResponse.AccountLine();
+        line.setAccountId(row.accountId());
+        line.setAccountCode(row.accountCode());
+        line.setAccountName(row.accountName());
+        line.setAccountCategory(row.accountCategory());
+        line.setStandardMappingCode(row.standardMappingCode());
+        line.setContra(row.isContra());
+        line.setActive(row.active());
+        line.setNetAmount(scale(net));
+        return line;
+    }
+
+    private UUID resolvePropertyAccountId(UUID propertyId, String accountCode) {
+        String sql = """
+                SELECT id
+                FROM finance_accounts
+                WHERE property_id = :propertyId
+                  AND account_code = :accountCode
+                """;
+        List<UUID> ids = namedJdbcTemplate.query(
+                sql,
+                new MapSqlParameterSource()
+                        .addValue("propertyId", propertyId)
+                        .addValue("accountCode", accountCode),
+                (rs, rowNum) -> rs.getObject("id", UUID.class)
+        );
+        if (ids.isEmpty()) {
+            throw new BusinessValidationException(
+                    "Unknown accountCode '" + accountCode + "' for property: " + propertyId
+            );
+        }
+        return ids.get(0);
+    }
+
+    private long countMatchingJournalEntries(
+            UUID propertyId,
+            LocalDate from,
+            LocalDate to,
+            UUID filterAccountId
+    ) {
+        StringBuilder sql = new StringBuilder("""
+                SELECT COUNT(*)
+                FROM finance_journal_entries je
+                WHERE je.property_id = :propertyId
+                  AND je.status IN ('POSTED', 'REVERSED')
+                  AND je.accounting_date BETWEEN :fromDate AND :toDate
+                """);
+        MapSqlParameterSource params = new MapSqlParameterSource()
+                .addValue("propertyId", propertyId)
+                .addValue("fromDate", Date.valueOf(from))
+                .addValue("toDate", Date.valueOf(to));
+
+        if (filterAccountId != null) {
+            sql.append("""
+                      AND EXISTS (
+                          SELECT 1
+                          FROM finance_journal_lines jl
+                          WHERE jl.property_id = je.property_id
+                            AND jl.journal_entry_id = je.id
+                            AND jl.account_id = :filterAccountId
+                      )
+                    """);
+            params.addValue("filterAccountId", filterAccountId);
+        }
+
+        Long count = namedJdbcTemplate.queryForObject(sql.toString(), params, Long.class);
+        return count == null ? 0L : count;
+    }
+
+    private List<FinanceJournalEntriesResponse.JournalEntryItem> queryPaginatedJournalEntries(
+            UUID propertyId,
+            LocalDate from,
+            LocalDate to,
+            UUID filterAccountId,
+            int limit,
+            long offset
+    ) {
+        StringBuilder sql = new StringBuilder("""
+                SELECT
+                    je.id,
+                    je.entry_number,
+                    je.accounting_date,
+                    je.transaction_date,
+                    je.entry_type,
+                    je.status,
+                    je.currency,
+                    je.description,
+                    je.reference,
+                    je.source_type,
+                    je.source_id,
+                    je.total_amount,
+                    je.reversal_of_entry_id,
+                    je.reversed_by_entry_id
+                FROM finance_journal_entries je
+                WHERE je.property_id = :propertyId
+                  AND je.status IN ('POSTED', 'REVERSED')
+                  AND je.accounting_date BETWEEN :fromDate AND :toDate
+                """);
+        MapSqlParameterSource params = new MapSqlParameterSource()
+                .addValue("propertyId", propertyId)
+                .addValue("fromDate", Date.valueOf(from))
+                .addValue("toDate", Date.valueOf(to))
+                .addValue("limit", limit)
+                .addValue("offset", offset);
+
+        if (filterAccountId != null) {
+            sql.append("""
+                      AND EXISTS (
+                          SELECT 1
+                          FROM finance_journal_lines jl
+                          WHERE jl.property_id = je.property_id
+                            AND jl.journal_entry_id = je.id
+                            AND jl.account_id = :filterAccountId
+                      )
+                    """);
+            params.addValue("filterAccountId", filterAccountId);
+        }
+
+        sql.append("""
+                ORDER BY je.accounting_date DESC, je.entry_number DESC, je.id DESC
+                LIMIT :limit OFFSET :offset
+                """);
+
+        return namedJdbcTemplate.query(sql.toString(), params, (rs, rowNum) -> {
+            FinanceJournalEntriesResponse.JournalEntryItem item = new FinanceJournalEntriesResponse.JournalEntryItem();
+            item.setId(rs.getObject("id", UUID.class));
+            item.setEntryNumber(rs.getString("entry_number"));
+            item.setAccountingDate(rs.getDate("accounting_date").toLocalDate());
+            item.setTransactionDate(rs.getDate("transaction_date").toLocalDate());
+            item.setEntryType(rs.getString("entry_type"));
+            item.setStatus(rs.getString("status"));
+            item.setCurrency(rs.getString("currency"));
+            item.setDescription(rs.getString("description"));
+            item.setReference(rs.getString("reference"));
+            item.setSourceType(rs.getString("source_type"));
+            item.setSourceId(rs.getObject("source_id", UUID.class));
+            item.setTotalAmount(requireMonetary(rs.getBigDecimal("total_amount"), "finance_journal_entries.total_amount"));
+            item.setReversalOfEntryId(rs.getObject("reversal_of_entry_id", UUID.class));
+            item.setReversedByEntryId(rs.getObject("reversed_by_entry_id", UUID.class));
+            item.setLines(new ArrayList<>());
+            return item;
+        });
+    }
+
+    private void attachJournalLines(UUID propertyId, List<FinanceJournalEntriesResponse.JournalEntryItem> entries) {
+        Map<UUID, FinanceJournalEntriesResponse.JournalEntryItem> byEntryId = new LinkedHashMap<>();
+        List<UUID> entryIds = new ArrayList<>(entries.size());
+        for (FinanceJournalEntriesResponse.JournalEntryItem entry : entries) {
+            byEntryId.put(entry.getId(), entry);
+            entryIds.add(entry.getId());
+        }
+
+        String sql = """
+                SELECT
+                    jl.id,
+                    jl.journal_entry_id,
+                    jl.line_number,
+                    jl.account_id,
+                    a.account_code,
+                    a.account_name,
+                    a.account_type,
+                    jl.debit_amount,
+                    jl.credit_amount,
+                    jl.description,
+                    jl.reservation_id,
+                    jl.guest_id,
+                    jl.entity_type,
+                    jl.entity_id
+                FROM finance_journal_lines jl
+                JOIN finance_accounts a
+                  ON a.property_id = jl.property_id
+                 AND a.id = jl.account_id
+                WHERE jl.property_id = :propertyId
+                  AND jl.journal_entry_id IN (:entryIds)
+                ORDER BY jl.journal_entry_id, jl.line_number ASC
+                """;
+
+        MapSqlParameterSource params = new MapSqlParameterSource()
+                .addValue("propertyId", propertyId)
+                .addValue("entryIds", entryIds);
+
+        namedJdbcTemplate.query(sql, params, rs -> {
+            UUID entryId = rs.getObject("journal_entry_id", UUID.class);
+            FinanceJournalEntriesResponse.JournalEntryItem parent = byEntryId.get(entryId);
+            if (parent == null) {
+                return;
+            }
+            FinanceJournalEntriesResponse.JournalLineItem line = new FinanceJournalEntriesResponse.JournalLineItem();
+            line.setId(rs.getObject("id", UUID.class));
+            line.setLineNumber(rs.getInt("line_number"));
+            line.setAccountId(rs.getObject("account_id", UUID.class));
+            line.setAccountCode(rs.getString("account_code"));
+            line.setAccountName(rs.getString("account_name"));
+            line.setAccountType(rs.getString("account_type"));
+            line.setDebitAmount(requireMonetary(rs.getBigDecimal("debit_amount"), "finance_journal_lines.debit_amount"));
+            line.setCreditAmount(requireMonetary(rs.getBigDecimal("credit_amount"), "finance_journal_lines.credit_amount"));
+            line.setDescription(rs.getString("description"));
+            line.setReservationId(rs.getObject("reservation_id", UUID.class));
+            line.setGuestId(rs.getObject("guest_id", UUID.class));
+            line.setEntityType(rs.getString("entity_type"));
+            line.setEntityId(rs.getObject("entity_id", UUID.class));
+            parent.getLines().add(line);
+        });
     }
 
     private FinanceDashboardPreset parsePreset(String presetRaw) {
@@ -367,9 +755,11 @@ public class FinanceReportingServiceImpl implements FinanceReportingService {
                 SELECT
                     a.id AS account_id,
                     a.account_code,
+                    a.account_name,
                     a.account_type,
                     a.account_category,
                     a.is_contra,
+                    a.is_active,
                     a.standard_mapping_code,
                     COALESCE(SUM(CASE WHEN je.accounting_date BETWEEN :fromDate AND :toDate THEN jl.debit_amount ELSE 0 END), 0) AS period_debit,
                     COALESCE(SUM(CASE WHEN je.accounting_date BETWEEN :fromDate AND :toDate THEN jl.credit_amount ELSE 0 END), 0) AS period_credit,
@@ -385,7 +775,7 @@ public class FinanceReportingServiceImpl implements FinanceReportingService {
                    AND je.status IN ('POSTED', 'REVERSED')
                    AND je.accounting_date <= :maxDate
                 WHERE a.property_id = :propertyId
-                GROUP BY a.id, a.account_code, a.account_type, a.account_category, a.is_contra, a.standard_mapping_code
+                GROUP BY a.id, a.account_code, a.account_name, a.account_type, a.account_category, a.is_contra, a.is_active, a.standard_mapping_code
                 """;
 
         MapSqlParameterSource params = new MapSqlParameterSource()
@@ -398,9 +788,11 @@ public class FinanceReportingServiceImpl implements FinanceReportingService {
         return namedJdbcTemplate.query(sql, params, (rs, rowNum) -> new AccountAggregateRow(
                 rs.getObject("account_id", UUID.class),
                 rs.getString("account_code"),
+                rs.getString("account_name"),
                 rs.getString("account_type"),
                 rs.getString("account_category"),
                 rs.getBoolean("is_contra"),
+                rs.getBoolean("is_active"),
                 rs.getString("standard_mapping_code"),
                 rs.getBigDecimal("period_debit"),
                 rs.getBigDecimal("period_credit"),
@@ -512,6 +904,19 @@ public class FinanceReportingServiceImpl implements FinanceReportingService {
         return (value == null ? BigDecimal.ZERO : value).setScale(2, RoundingMode.HALF_UP);
     }
 
+    private static BigDecimal requireMonetary(BigDecimal value, String fieldName) {
+        if (value == null) {
+            throw new IllegalStateException("Unexpected null monetary value in ledger column: " + fieldName);
+        }
+        return value.setScale(2, RoundingMode.HALF_UP);
+    }
+
+    private record DateRange(
+            LocalDate from,
+            LocalDate to
+    ) {
+    }
+
     private record ResolvedDateWindow(
             FinanceDashboardPreset preset,
             LocalDate from,
@@ -523,15 +928,22 @@ public class FinanceReportingServiceImpl implements FinanceReportingService {
     private record AccountAggregateRow(
             UUID accountId,
             String accountCode,
+            String accountName,
             String accountType,
             String accountCategory,
             boolean isContra,
+            boolean active,
             String standardMappingCode,
             BigDecimal periodDebit,
             BigDecimal periodCredit,
             BigDecimal asOfDebit,
             BigDecimal asOfCredit
     ) {
+        boolean hasPeriodActivity() {
+            return periodDebit.compareTo(BigDecimal.ZERO) != 0
+                    || periodCredit.compareTo(BigDecimal.ZERO) != 0;
+        }
+
         BigDecimal periodDebitMinusCredit() {
             return periodDebit.subtract(periodCredit);
         }
