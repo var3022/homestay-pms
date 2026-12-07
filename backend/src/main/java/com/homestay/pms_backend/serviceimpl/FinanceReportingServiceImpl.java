@@ -1,5 +1,6 @@
 package com.homestay.pms_backend.serviceimpl;
 
+import com.homestay.pms_backend.dto.response.FinanceAccountBookResponse;
 import com.homestay.pms_backend.dto.response.FinanceDashboardResponse;
 import com.homestay.pms_backend.dto.response.FinanceJournalEntriesResponse;
 import com.homestay.pms_backend.dto.response.FinanceProfitLossResponse;
@@ -44,6 +45,7 @@ public class FinanceReportingServiceImpl implements FinanceReportingService {
     private static final long MAX_CUSTOM_RANGE_DAYS = 1830L;
     private static final int DEFAULT_JOURNAL_PAGE = 0;
     private static final int DEFAULT_JOURNAL_PAGE_SIZE = 25;
+    private static final int DEFAULT_ACCOUNT_BOOK_PAGE_SIZE = 50;
     private static final int MAX_JOURNAL_PAGE_SIZE = 100;
 
     private static final String MAPPING_CASH = "USALI_CASH";
@@ -426,6 +428,119 @@ public class FinanceReportingServiceImpl implements FinanceReportingService {
         return response;
     }
 
+    @Override
+    @Transactional(readOnly = true)
+    public FinanceAccountBookResponse getCashbook(
+            UUID propertyId,
+            String fromRaw,
+            String toRaw,
+            Integer pageRaw,
+            Integer sizeRaw
+    ) {
+        return getAccountBook(propertyId, fromRaw, toRaw, pageRaw, sizeRaw, "CASH", MAPPING_CASH);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public FinanceAccountBookResponse getBankbook(
+            UUID propertyId,
+            String fromRaw,
+            String toRaw,
+            Integer pageRaw,
+            Integer sizeRaw
+    ) {
+        return getAccountBook(propertyId, fromRaw, toRaw, pageRaw, sizeRaw, "BANK", MAPPING_BANK);
+    }
+
+    private FinanceAccountBookResponse getAccountBook(
+            UUID propertyId,
+            String fromRaw,
+            String toRaw,
+            Integer pageRaw,
+            Integer sizeRaw,
+            String bookType,
+            String mappingCode
+    ) {
+        Property property = propertyRepository.findById(propertyId)
+                .orElseThrow(() -> new ResourceNotFoundException("Property not found with id: " + propertyId));
+
+        ZoneId propertyZone = resolvePropertyZone(property);
+        String baseCurrency = loadFinancialCurrency(propertyId);
+        DateRange range = resolveRequiredDateRange(fromRaw, toRaw);
+
+        int page = pageRaw == null ? DEFAULT_JOURNAL_PAGE : pageRaw;
+        int size = sizeRaw == null ? DEFAULT_ACCOUNT_BOOK_PAGE_SIZE : sizeRaw;
+        if (page < 0) {
+            throw new BusinessValidationException("Parameter 'page' must be greater than or equal to 0.");
+        }
+        if (size <= 0 || size > MAX_JOURNAL_PAGE_SIZE) {
+            throw new BusinessValidationException(
+                    "Parameter 'size' must be between 1 and " + MAX_JOURNAL_PAGE_SIZE + "."
+            );
+        }
+
+        MappedAccount account = resolveRequiredMappedAccount(propertyId, mappingCode);
+        AccountBookSummaryRow summaryRow = queryAccountBookSummary(propertyId, account.accountId(), range.from(), range.to());
+
+        BigDecimal openingBalance = scale(summaryRow.openingBalance());
+        BigDecimal periodDebitTotal = scale(summaryRow.periodDebitTotal());
+        BigDecimal periodCreditTotal = scale(summaryRow.periodCreditTotal());
+        BigDecimal periodNetMovement = scale(periodDebitTotal.subtract(periodCreditTotal));
+        BigDecimal closingBalance = scale(openingBalance.add(periodNetMovement));
+
+        long totalElements = summaryRow.periodLineCount();
+        long totalPagesLong = totalElements == 0 ? 0L : (totalElements + size - 1L) / size;
+        int totalPages = totalPagesLong > Integer.MAX_VALUE ? Integer.MAX_VALUE : (int) totalPagesLong;
+        long offsetLong = (long) page * size;
+
+        List<FinanceAccountBookResponse.MovementItem> movements;
+        if (totalElements == 0 || offsetLong >= totalElements) {
+            movements = List.of();
+        } else {
+            movements = queryAccountBookMovements(
+                    propertyId,
+                    account.accountId(),
+                    range.from(),
+                    range.to(),
+                    openingBalance,
+                    size,
+                    offsetLong
+            );
+        }
+
+        FinanceAccountBookResponse.Metadata metadata = new FinanceAccountBookResponse.Metadata();
+        metadata.setPropertyId(property.getId());
+        metadata.setPropertyName(property.getName());
+        metadata.setCurrency(baseCurrency);
+        metadata.setPropertyTimezone(propertyZone.getId());
+        metadata.setBookType(bookType);
+        metadata.setAccountId(account.accountId());
+        metadata.setAccountCode(account.accountCode());
+        metadata.setAccountName(account.accountName());
+        metadata.setStandardMappingCode(account.standardMappingCode());
+        metadata.setFrom(range.from());
+        metadata.setTo(range.to());
+
+        FinanceAccountBookResponse.Summary summary = new FinanceAccountBookResponse.Summary();
+        summary.setOpeningBalance(openingBalance);
+        summary.setPeriodDebitTotal(periodDebitTotal);
+        summary.setPeriodCreditTotal(periodCreditTotal);
+        summary.setPeriodNetMovement(periodNetMovement);
+        summary.setClosingBalance(closingBalance);
+
+        FinanceAccountBookResponse response = new FinanceAccountBookResponse();
+        response.setMetadata(metadata);
+        response.setSummary(summary);
+        response.setPage(page);
+        response.setSize(size);
+        response.setTotalElements(totalElements);
+        response.setTotalPages(totalPages);
+        response.setHasPrevious(page > 0);
+        response.setHasNext(page + 1 < totalPages);
+        response.setMovements(movements);
+        return response;
+    }
+
     private ZoneId resolvePropertyZone(Property property) {
         if (property.getTimezone() == null || property.getTimezone().isBlank()) {
             throw new BusinessValidationException("Property " + property.getId() + " does not have a configured timezone.");
@@ -717,6 +832,159 @@ public class FinanceReportingServiceImpl implements FinanceReportingService {
         });
     }
 
+    private MappedAccount resolveRequiredMappedAccount(UUID propertyId, String mappingCode) {
+        String sql = """
+                SELECT id, account_code, account_name, standard_mapping_code
+                FROM finance_accounts
+                WHERE property_id = :propertyId
+                  AND standard_mapping_code = :mappingCode
+                """;
+        List<MappedAccount> rows = namedJdbcTemplate.query(
+                sql,
+                new MapSqlParameterSource()
+                        .addValue("propertyId", propertyId)
+                        .addValue("mappingCode", mappingCode),
+                (rs, rowNum) -> new MappedAccount(
+                        rs.getObject("id", UUID.class),
+                        rs.getString("account_code"),
+                        rs.getString("account_name"),
+                        rs.getString("standard_mapping_code")
+                )
+        );
+        if (rows.isEmpty()) {
+            throw new BusinessValidationException(
+                    "Required finance account mapping '" + mappingCode + "' is missing for property: " + propertyId
+            );
+        }
+        if (rows.size() > 1) {
+            throw new BusinessValidationException(
+                    "Ambiguous finance account mapping '" + mappingCode + "' (" + rows.size() + " accounts) for property: " + propertyId
+            );
+        }
+        return rows.get(0);
+    }
+
+    private AccountBookSummaryRow queryAccountBookSummary(
+            UUID propertyId,
+            UUID accountId,
+            LocalDate from,
+            LocalDate to
+    ) {
+        String sql = """
+                SELECT
+                    COALESCE(SUM(CASE WHEN je.accounting_date < :fromDate THEN jl.debit_amount - jl.credit_amount ELSE 0 END), 0) AS opening_balance,
+                    COALESCE(SUM(CASE WHEN je.accounting_date BETWEEN :fromDate AND :toDate THEN jl.debit_amount ELSE 0 END), 0) AS period_debit_total,
+                    COALESCE(SUM(CASE WHEN je.accounting_date BETWEEN :fromDate AND :toDate THEN jl.credit_amount ELSE 0 END), 0) AS period_credit_total,
+                    COUNT(*) FILTER (WHERE je.accounting_date BETWEEN :fromDate AND :toDate) AS period_line_count
+                FROM finance_journal_lines jl
+                JOIN finance_journal_entries je
+                  ON je.property_id = jl.property_id
+                 AND je.id = jl.journal_entry_id
+                WHERE jl.property_id = :propertyId
+                  AND jl.account_id = :accountId
+                  AND je.status IN ('POSTED', 'REVERSED')
+                  AND je.accounting_date <= :toDate
+                """;
+        MapSqlParameterSource params = new MapSqlParameterSource()
+                .addValue("propertyId", propertyId)
+                .addValue("accountId", accountId)
+                .addValue("fromDate", Date.valueOf(from))
+                .addValue("toDate", Date.valueOf(to));
+
+        return namedJdbcTemplate.queryForObject(sql, params, (rs, rowNum) -> new AccountBookSummaryRow(
+                rs.getBigDecimal("opening_balance"),
+                rs.getBigDecimal("period_debit_total"),
+                rs.getBigDecimal("period_credit_total"),
+                rs.getLong("period_line_count")
+        ));
+    }
+
+    private List<FinanceAccountBookResponse.MovementItem> queryAccountBookMovements(
+            UUID propertyId,
+            UUID accountId,
+            LocalDate from,
+            LocalDate to,
+            BigDecimal openingBalance,
+            int limit,
+            long offset
+    ) {
+        String sql = """
+                WITH period_movements AS (
+                    SELECT
+                        je.id AS journal_entry_id,
+                        jl.id AS journal_line_id,
+                        je.entry_number,
+                        je.accounting_date,
+                        je.transaction_date,
+                        jl.line_number,
+                        je.entry_type,
+                        je.status AS entry_status,
+                        jl.debit_amount,
+                        jl.credit_amount,
+                        (jl.debit_amount - jl.credit_amount) AS signed_movement,
+                        (:openingBalance + SUM(jl.debit_amount - jl.credit_amount) OVER (
+                            ORDER BY je.accounting_date ASC, je.entry_number ASC, je.id ASC, jl.line_number ASC, jl.id ASC
+                            ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
+                        )) AS running_balance,
+                        je.description AS journal_description,
+                        jl.description AS line_description,
+                        je.reference,
+                        je.source_type,
+                        je.source_id,
+                        je.reversal_of_entry_id,
+                        je.reversed_by_entry_id,
+                        jl.reservation_id,
+                        jl.guest_id
+                    FROM finance_journal_lines jl
+                    JOIN finance_journal_entries je
+                      ON je.property_id = jl.property_id
+                     AND je.id = jl.journal_entry_id
+                    WHERE jl.property_id = :propertyId
+                      AND jl.account_id = :accountId
+                      AND je.status IN ('POSTED', 'REVERSED')
+                      AND je.accounting_date BETWEEN :fromDate AND :toDate
+                )
+                SELECT *
+                FROM period_movements
+                ORDER BY accounting_date ASC, entry_number ASC, journal_entry_id ASC, line_number ASC, journal_line_id ASC
+                LIMIT :limit OFFSET :offset
+                """;
+        MapSqlParameterSource params = new MapSqlParameterSource()
+                .addValue("propertyId", propertyId)
+                .addValue("accountId", accountId)
+                .addValue("fromDate", Date.valueOf(from))
+                .addValue("toDate", Date.valueOf(to))
+                .addValue("openingBalance", openingBalance)
+                .addValue("limit", limit)
+                .addValue("offset", offset);
+
+        return namedJdbcTemplate.query(sql, params, (rs, rowNum) -> {
+            FinanceAccountBookResponse.MovementItem item = new FinanceAccountBookResponse.MovementItem();
+            item.setJournalEntryId(rs.getObject("journal_entry_id", UUID.class));
+            item.setJournalLineId(rs.getObject("journal_line_id", UUID.class));
+            item.setEntryNumber(rs.getString("entry_number"));
+            item.setAccountingDate(rs.getDate("accounting_date").toLocalDate());
+            item.setTransactionDate(rs.getDate("transaction_date").toLocalDate());
+            item.setLineNumber(rs.getInt("line_number"));
+            item.setEntryType(rs.getString("entry_type"));
+            item.setEntryStatus(rs.getString("entry_status"));
+            item.setDebitAmount(requireMonetary(rs.getBigDecimal("debit_amount"), "finance_journal_lines.debit_amount"));
+            item.setCreditAmount(requireMonetary(rs.getBigDecimal("credit_amount"), "finance_journal_lines.credit_amount"));
+            item.setSignedMovement(requireMonetary(rs.getBigDecimal("signed_movement"), "signed_movement"));
+            item.setRunningBalance(requireMonetary(rs.getBigDecimal("running_balance"), "running_balance"));
+            item.setJournalDescription(rs.getString("journal_description"));
+            item.setLineDescription(rs.getString("line_description"));
+            item.setReference(rs.getString("reference"));
+            item.setSourceType(rs.getString("source_type"));
+            item.setSourceId(rs.getObject("source_id", UUID.class));
+            item.setReversalOfEntryId(rs.getObject("reversal_of_entry_id", UUID.class));
+            item.setReversedByEntryId(rs.getObject("reversed_by_entry_id", UUID.class));
+            item.setReservationId(rs.getObject("reservation_id", UUID.class));
+            item.setGuestId(rs.getObject("guest_id", UUID.class));
+            return item;
+        });
+    }
+
     private FinanceDashboardPreset parsePreset(String presetRaw) {
         if (presetRaw == null || presetRaw.isBlank()) {
             return FinanceDashboardPreset.THIS_MONTH;
@@ -964,6 +1232,22 @@ public class FinanceReportingServiceImpl implements FinanceReportingService {
     private record SubledgerTotals(
             BigDecimal guestAr,
             BigDecimal unappliedAdvances
+    ) {
+    }
+
+    private record MappedAccount(
+            UUID accountId,
+            String accountCode,
+            String accountName,
+            String standardMappingCode
+    ) {
+    }
+
+    private record AccountBookSummaryRow(
+            BigDecimal openingBalance,
+            BigDecimal periodDebitTotal,
+            BigDecimal periodCreditTotal,
+            long periodLineCount
     ) {
     }
 }

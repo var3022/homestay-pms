@@ -1,5 +1,6 @@
 package com.homestay.pms_backend.controller;
 
+import com.homestay.pms_backend.dto.response.FinanceAccountBookResponse;
 import com.homestay.pms_backend.dto.response.FinanceDashboardResponse;
 import com.homestay.pms_backend.dto.response.FinanceJournalEntriesResponse;
 import com.homestay.pms_backend.dto.response.FinanceProfitLossResponse;
@@ -69,6 +70,34 @@ public class FinanceReportingController {
         authorizationGuard.requireFinanceReportRead(propertyId);
         return ResponseEntity.ok(
                 financeReportingService.getJournalEntries(propertyId, from, to, accountCode, page, size)
+        );
+    }
+
+    @GetMapping("/cashbook")
+    public ResponseEntity<FinanceAccountBookResponse> getCashbook(
+            @PathVariable UUID propertyId,
+            @RequestParam(value = "from", required = false) String from,
+            @RequestParam(value = "to", required = false) String to,
+            @RequestParam(value = "page", required = false) Integer page,
+            @RequestParam(value = "size", required = false) Integer size
+    ) {
+        authorizationGuard.requireFinanceReportRead(propertyId);
+        return ResponseEntity.ok(
+                financeReportingService.getCashbook(propertyId, from, to, page, size)
+        );
+    }
+
+    @GetMapping("/bankbook")
+    public ResponseEntity<FinanceAccountBookResponse> getBankbook(
+            @PathVariable UUID propertyId,
+            @RequestParam(value = "from", required = false) String from,
+            @RequestParam(value = "to", required = false) String to,
+            @RequestParam(value = "page", required = false) Integer page,
+            @RequestParam(value = "size", required = false) Integer size
+    ) {
+        authorizationGuard.requireFinanceReportRead(propertyId);
+        return ResponseEntity.ok(
+                financeReportingService.getBankbook(propertyId, from, to, page, size)
         );
     }
 }

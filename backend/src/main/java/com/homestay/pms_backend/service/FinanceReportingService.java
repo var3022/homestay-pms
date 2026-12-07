@@ -1,5 +1,6 @@
 package com.homestay.pms_backend.service;
 
+import com.homestay.pms_backend.dto.response.FinanceAccountBookResponse;
 import com.homestay.pms_backend.dto.response.FinanceDashboardResponse;
 import com.homestay.pms_backend.dto.response.FinanceJournalEntriesResponse;
 import com.homestay.pms_backend.dto.response.FinanceProfitLossResponse;
@@ -30,6 +31,22 @@ public interface FinanceReportingService {
             String from,
             String to,
             String accountCode,
+            Integer page,
+            Integer size
+    );
+
+    FinanceAccountBookResponse getCashbook(
+            UUID propertyId,
+            String from,
+            String to,
+            Integer page,
+            Integer size
+    );
+
+    FinanceAccountBookResponse getBankbook(
+            UUID propertyId,
+            String from,
+            String to,
             Integer page,
             Integer size
     );
