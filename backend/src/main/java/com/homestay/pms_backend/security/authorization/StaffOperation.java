@@ -259,6 +259,17 @@ public enum StaffOperation {
     FIXED_ASSET_MANAGE(Set.of(
             StaffRole.SUPER_ADMIN,
             StaffRole.PROPERTY_ADMIN
+    )),
+
+    /**
+     * Read property-scoped finance dashboard metrics, GL aggregates, and reconciliation indicators.
+     * Restricted strictly to SUPER_ADMIN, PROPERTY_ADMIN, and ACCOUNTANT.
+     * RECEPTIONIST and VIEWER are strictly excluded.
+     */
+    FINANCE_REPORT_READ(Set.of(
+            StaffRole.SUPER_ADMIN,
+            StaffRole.PROPERTY_ADMIN,
+            StaffRole.ACCOUNTANT
     ));
 
     private final Set<StaffRole> authorizedRoles;
