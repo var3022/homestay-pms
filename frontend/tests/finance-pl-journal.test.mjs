@@ -9,6 +9,7 @@ import { GET as journalEntriesProxy } from "../src/app/api/properties/[propertyI
 import { encryptSession } from "../src/lib/auth/session.ts";
 import { getSessionCookieName } from "../src/lib/auth/cookies.ts";
 import {
+  describeJournalPagination,
   formatInrExact,
   isZeroActivityProfitLoss,
   resolvePresetDateRange,
@@ -331,5 +332,38 @@ describe("Finance Profit & Loss and Journal Drill-Down Frontend V1 Suite", () =>
     assert.ok(dashPage.includes("/dashboard/finance/journal-entries"));
     assert.ok(shell.includes("Restricted Finance Access"));
     assert.ok(shell.includes("Property Report Unavailable"));
+    assert.ok(jePage.includes("Requested page is outside the available range"));
+    assert.ok(jePage.includes("Return to First Page"));
+    assert.ok(jePage.includes("Go to Last Page"));
+    assert.ok(jePage.includes("No Journal Entries Found"));
+  });
+
+  it("handles normal, out-of-range, and zero-totalPages pagination display safely", () => {
+    const p1 = describeJournalPagination(0, 2, 12);
+    assert.equal(p1.status, "ok");
+    assert.equal(p1.isOutOfRange, false);
+    assert.equal(p1.summaryText, "Showing page 1 of 2 • 12 total matching entries");
+
+    const p2 = describeJournalPagination(1, 2, 12);
+    assert.equal(p2.status, "ok");
+    assert.equal(p2.summaryText, "Showing page 2 of 2 • 12 total matching entries");
+
+    const oor = describeJournalPagination(99, 2, 12);
+    assert.equal(oor.status, "out_of_range");
+    assert.equal(oor.isOutOfRange, true);
+    assert.equal(oor.lastPageIndex, 1);
+    assert.ok(!oor.summaryText.includes("100 of 2"));
+    assert.ok(
+      oor.summaryText.includes("Requested page is outside the available range")
+    );
+    assert.ok(oor.summaryText.includes("12 total matching entries"));
+
+    for (const emptyPage of [0, 5]) {
+      const zero = describeJournalPagination(emptyPage, 0, 0);
+      assert.equal(zero.status, "empty");
+      assert.equal(zero.isOutOfRange, false);
+      assert.equal(zero.lastPageIndex, 0);
+      assert.equal(zero.summaryText, "0 total matching entries");
+    }
   });
 });

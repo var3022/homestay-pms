@@ -511,3 +511,51 @@ export function isZeroActivityProfitLoss(data: FinanceProfitLossResponse): boole
     !hasNonZeroLine(data.depreciationAccounts)
   );
 }
+
+export interface JournalPaginationDisplay {
+  status: "ok" | "empty" | "out_of_range";
+  isOutOfRange: boolean;
+  lastPageIndex: number;
+  summaryText: string;
+}
+
+export function describeJournalPagination(
+  page: number,
+  totalPages: number,
+  totalElements: number
+): JournalPaginationDisplay {
+  const safePage = Number.isFinite(page) && page >= 0 ? Math.trunc(page) : 0;
+  const safeTotalPages =
+    Number.isFinite(totalPages) && totalPages > 0 ? Math.trunc(totalPages) : 0;
+  const safeTotalElements =
+    Number.isFinite(totalElements) && totalElements > 0
+      ? Math.trunc(totalElements)
+      : 0;
+  const entryWord = safeTotalElements === 1 ? "entry" : "entries";
+
+  if (safeTotalPages === 0 || safeTotalElements === 0) {
+    return {
+      status: "empty",
+      isOutOfRange: false,
+      lastPageIndex: 0,
+      summaryText: "0 total matching entries",
+    };
+  }
+
+  if (safePage >= safeTotalPages) {
+    const pageWord = safeTotalPages === 1 ? "page" : "pages";
+    return {
+      status: "out_of_range",
+      isOutOfRange: true,
+      lastPageIndex: safeTotalPages - 1,
+      summaryText: `Requested page is outside the available range (${safeTotalPages} available ${pageWord} • ${safeTotalElements} total matching ${entryWord})`,
+    };
+  }
+
+  return {
+    status: "ok",
+    isOutOfRange: false,
+    lastPageIndex: safeTotalPages - 1,
+    summaryText: `Showing page ${safePage + 1} of ${safeTotalPages} • ${safeTotalElements} total matching ${entryWord}`,
+  };
+}

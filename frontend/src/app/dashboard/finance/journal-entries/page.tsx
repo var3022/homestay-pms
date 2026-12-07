@@ -20,6 +20,7 @@ import {
   type FinanceJournalEntriesResponse,
   type FinanceJournalEntryItem,
   JOURNAL_PAGE_SIZE_OPTIONS,
+  describeJournalPagination,
   formatInrExact,
   formatIsoDateDisplay,
   isDecimalZero,
@@ -281,6 +282,13 @@ function JournalEntriesContent() {
   };
 
   const currency = report?.metadata.currency ?? "INR";
+  const paginationDisplay = report
+    ? describeJournalPagination(
+        report.page,
+        report.totalPages,
+        report.totalElements
+      )
+    : null;
 
   const subtitle = report ? (
     <>
@@ -458,18 +466,59 @@ function JournalEntriesContent() {
 
           {report.entries.length === 0 ? (
             <section className="rounded-2xl border border-[#e4e8e0] bg-white p-8 text-center">
-              <h2 className="font-serif text-xl text-[#24382e]">
-                No Journal Entries Found
-              </h2>
-              <p className="mt-2 text-xs text-[#657469]">
-                No posted or reversed general ledger entries match{" "}
-                {formatIsoDateDisplay(report.metadata.from)} –{" "}
-                {formatIsoDateDisplay(report.metadata.to)}
-                {report.metadata.accountCode
-                  ? ` for account ${report.metadata.accountCode}`
-                  : ""}
-                .
-              </p>
+              {paginationDisplay?.isOutOfRange ? (
+                <>
+                  <h2 className="font-serif text-xl text-[#24382e]">
+                    Requested page is outside the available range
+                  </h2>
+                  <p className="mt-2 text-xs text-[#657469]">
+                    Page {report.page + 1} was requested, but there are{" "}
+                    <strong>{report.totalElements}</strong> matching{" "}
+                    {report.totalElements === 1 ? "entry" : "entries"} across{" "}
+                    <strong>{report.totalPages}</strong>{" "}
+                    {report.totalPages === 1 ? "page" : "pages"} for{" "}
+                    {formatIsoDateDisplay(report.metadata.from)} –{" "}
+                    {formatIsoDateDisplay(report.metadata.to)}
+                    {report.metadata.accountCode
+                      ? ` (account ${report.metadata.accountCode})`
+                      : ""}
+                    .
+                  </p>
+                  <div className="mt-4 flex flex-wrap justify-center gap-3">
+                    <button
+                      type="button"
+                      onClick={() => handlePageChange(0)}
+                      className="rounded-full bg-[#294638] px-4 py-2 text-xs font-semibold text-white hover:bg-[#20382c]"
+                    >
+                      Return to First Page
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handlePageChange(paginationDisplay.lastPageIndex)
+                      }
+                      className="rounded-full border border-[#dce2d9] bg-white px-4 py-2 text-xs font-medium text-[#294638] hover:bg-[#f5f6f3]"
+                    >
+                      Go to Last Page
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <h2 className="font-serif text-xl text-[#24382e]">
+                    No Journal Entries Found
+                  </h2>
+                  <p className="mt-2 text-xs text-[#657469]">
+                    No posted or reversed general ledger entries match{" "}
+                    {formatIsoDateDisplay(report.metadata.from)} –{" "}
+                    {formatIsoDateDisplay(report.metadata.to)}
+                    {report.metadata.accountCode
+                      ? ` for account ${report.metadata.accountCode}`
+                      : ""}
+                    .
+                  </p>
+                </>
+              )}
             </section>
           ) : (
             <div className="space-y-4">
@@ -489,20 +538,16 @@ function JournalEntriesContent() {
             aria-label="Journal entries pagination"
             className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#e4e8e0] bg-white px-5 py-4 text-xs text-[#59675e]"
           >
-            <div>
-              Showing page{" "}
-              <strong>
-                {report.totalPages === 0 ? 0 : report.page + 1}
-              </strong>{" "}
-              of <strong>{report.totalPages}</strong> •{" "}
-              <strong>{report.totalElements}</strong> total matching{" "}
-              {report.totalElements === 1 ? "entry" : "entries"}
-            </div>
+            <div>{paginationDisplay?.summaryText}</div>
             <div className="flex items-center gap-2">
               <button
                 type="button"
                 onClick={() => handlePageChange(report.page - 1)}
-                disabled={!report.hasPrevious || loading}
+                disabled={
+                  !report.hasPrevious ||
+                  Boolean(paginationDisplay?.isOutOfRange) ||
+                  loading
+                }
                 className="rounded-full border border-[#dce2d9] bg-white px-4 py-1.5 text-xs font-medium text-[#294638] hover:bg-[#f5f6f3] disabled:cursor-not-allowed disabled:opacity-45"
               >
                 Previous
@@ -510,7 +555,11 @@ function JournalEntriesContent() {
               <button
                 type="button"
                 onClick={() => handlePageChange(report.page + 1)}
-                disabled={!report.hasNext || loading}
+                disabled={
+                  !report.hasNext ||
+                  Boolean(paginationDisplay?.isOutOfRange) ||
+                  loading
+                }
                 className="rounded-full border border-[#dce2d9] bg-white px-4 py-1.5 text-xs font-medium text-[#294638] hover:bg-[#f5f6f3] disabled:cursor-not-allowed disabled:opacity-45"
               >
                 Next
