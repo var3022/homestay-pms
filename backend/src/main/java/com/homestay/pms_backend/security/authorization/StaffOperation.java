@@ -270,6 +270,25 @@ public enum StaffOperation {
             StaffRole.SUPER_ADMIN,
             StaffRole.PROPERTY_ADMIN,
             StaffRole.ACCOUNTANT
+    )),
+
+    /**
+     * Read property-scoped bank account metadata and reconciliation history.
+     * Restricted strictly to SUPER_ADMIN, PROPERTY_ADMIN, and ACCOUNTANT.
+     */
+    FINANCE_RECONCILIATION_READ(Set.of(
+            StaffRole.SUPER_ADMIN,
+            StaffRole.PROPERTY_ADMIN,
+            StaffRole.ACCOUNTANT
+    )),
+
+    /**
+     * Register or activate/deactivate property-scoped physical bank accounts and manage reconciliation drafts.
+     * Restricted strictly to SUPER_ADMIN and PROPERTY_ADMIN.
+     */
+    FINANCE_RECONCILIATION_MANAGE(Set.of(
+            StaffRole.SUPER_ADMIN,
+            StaffRole.PROPERTY_ADMIN
     ));
 
     private final Set<StaffRole> authorizedRoles;
