@@ -164,9 +164,9 @@ class PropertyRoomSecurityIntegrationTest {
                     "DELETE FROM staff_global_roles WHERE staff_user_id IN (SELECT id FROM staff_users WHERE email LIKE '%" + TEST_DOMAIN + "'); " +
                     "DELETE FROM staff_users WHERE email LIKE '%" + TEST_DOMAIN + "'; " +
                     "ALTER TABLE staff_security_audit_events ENABLE TRIGGER trg_staff_security_audit_events_immutable; " +
-                    "DELETE FROM rooms WHERE room_number NOT IN ('A-101', 'B-201'); " +
-                    "DELETE FROM room_types WHERE code NOT IN ('RTA_DLX', 'RTB_STD'); " +
-                    "UPDATE rooms SET status = 'AVAILABLE', is_active = true WHERE room_number IN ('A-101', 'B-201'); " +
+                    "DELETE FROM rooms WHERE property_id IN (SELECT id FROM properties WHERE code IN ('PROP_ALPHA_AUTHZ', 'PROP_BETA_AUTHZ')) AND room_number NOT IN ('A-101', 'B-201'); " +
+                    "DELETE FROM room_types WHERE property_id IN (SELECT id FROM properties WHERE code IN ('PROP_ALPHA_AUTHZ', 'PROP_BETA_AUTHZ')) AND code NOT IN ('RTA_DLX', 'RTB_STD'); " +
+                    "UPDATE rooms SET status = 'AVAILABLE', is_active = true WHERE property_id IN (SELECT id FROM properties WHERE code IN ('PROP_ALPHA_AUTHZ', 'PROP_BETA_AUTHZ')) AND room_number IN ('A-101', 'B-201'); " +
                     "UPDATE properties SET name = 'Property Alpha', is_active = true WHERE code = 'PROP_ALPHA_AUTHZ'; " +
                     "UPDATE properties SET name = 'Property Beta', is_active = true WHERE code = 'PROP_BETA_AUTHZ';"
             );
@@ -1005,5 +1005,37 @@ class PropertyRoomSecurityIntegrationTest {
         // Valid room creation passes cleanly without authorization requirements in dev mode
         devGuard.validateRoomCreation(propertyIdA, roomTypeIdA);
         devGuard.validateRoomQuery(propertyIdA, roomTypeIdA);
+    }
+
+    @Test
+    @DisplayName("cleanupTestData preserves unrelated property rooms and room types")
+    void cleanupTestData_preservesUnrelatedSyntheticPropertyRecords() {
+        UUID otherPropId = UUID.randomUUID();
+        UUID otherRtId = UUID.randomUUID();
+        UUID otherRoomId = UUID.randomUUID();
+        adminJdbcTemplate.update(
+                "INSERT INTO properties (id, code, name, address_line1, city, state, country, timezone, is_active) VALUES (?, 'PROP_UNRELATED_CHK', 'Unrelated Prop', '1 Rd', 'City', 'State', 'India', 'Asia/Kolkata', true)",
+                otherPropId
+        );
+        adminJdbcTemplate.update(
+                "INSERT INTO room_types (id, property_id, code, name, category, base_occupancy, max_occupancy, max_extra_beds, is_active) VALUES (?, ?, 'UNREL_RT', 'Unrelated RT', 'PRIVATE_ROOM', 2, 2, 0, true)",
+                otherRtId, otherPropId
+        );
+        adminJdbcTemplate.update(
+                "INSERT INTO rooms (id, property_id, room_type_id, room_number, base_occupancy, max_occupancy, max_extra_beds, bathroom_count, status, housekeeping_status, is_active) VALUES (?, ?, ?, 'UNREL-999', 2, 2, 0, 1, 'AVAILABLE', 'CLEAN', true)",
+                otherRoomId, otherPropId, otherRtId
+        );
+        try {
+            cleanupTestData();
+            Integer roomCount = adminJdbcTemplate.queryForObject(
+                    "SELECT COUNT(*) FROM rooms WHERE id = ?",
+                    Integer.class, otherRoomId
+            );
+            assertThat(roomCount).isEqualTo(1);
+        } finally {
+            adminJdbcTemplate.update("DELETE FROM rooms WHERE id = ?", otherRoomId);
+            adminJdbcTemplate.update("DELETE FROM room_types WHERE id = ?", otherRtId);
+            adminJdbcTemplate.update("DELETE FROM properties WHERE id = ?", otherPropId);
+        }
     }
 }

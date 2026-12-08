@@ -291,6 +291,19 @@ public class GlobalExceptionHandler {
         return ResponseEntity.status(HttpStatus.CONFLICT).body(response);
     }
 
+    @ExceptionHandler(StatementDuplicateWarningException.class)
+    public ResponseEntity<Map<String, Object>> handleStatementDuplicateWarning(
+            StatementDuplicateWarningException exception) {
+
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of(
+                "timestamp", Instant.now().toString(),
+                "status", HttpStatus.CONFLICT.value(),
+                "error", "Conflict",
+                "message", exception.getMessage(),
+                "duplicateWarnings", exception.getDuplicateWarnings()
+        ));
+    }
+
     @ExceptionHandler(MethodArgumentNotValidException.class)
     public ResponseEntity<ValidationErrorResponse> handleValidationException(
             MethodArgumentNotValidException exception) {
