@@ -1,5 +1,9 @@
 import { NextResponse } from "next/server";
-import { validateCustomDateRange } from "@/lib/finance/reporting";
+import { proxyToBackend } from "@/lib/auth/proxy";
+import {
+  validateCustomDateRange,
+  validateJournalPagination,
+} from "@/lib/finance/reporting";
 
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -49,4 +53,70 @@ export function validateRequiredFromToParams(
     return { error: err };
   }
   return { from, to };
+}
+
+const ALLOWED_ACCOUNT_BOOK_PARAMS = new Set(["from", "to", "page", "size"]);
+
+export async function proxyAccountBookRequest(
+  request: Request,
+  propertyId: string | undefined,
+  bookEndpoint: "cashbook" | "bankbook"
+): Promise<Response> {
+  const uuidError = validatePropertyUuid(propertyId);
+  if (uuidError || !propertyId) {
+    return financeBadRequest(uuidError ?? "Invalid propertyId parameter.");
+  }
+
+  const url = new URL(request.url);
+  if (url.searchParams.has("accountId")) {
+    return financeBadRequest("Arbitrary accountId override is not supported.");
+  }
+
+  for (const key of url.searchParams.keys()) {
+    if (!ALLOWED_ACCOUNT_BOOK_PARAMS.has(key)) {
+      return financeBadRequest(
+        `Unexpected query parameter '${key}' is not supported.`
+      );
+    }
+  }
+
+  const dupError = validateNoDuplicateParams(url.searchParams, [
+    "from",
+    "to",
+    "page",
+    "size",
+  ]);
+  if (dupError) {
+    return financeBadRequest(dupError);
+  }
+
+  const range = validateRequiredFromToParams(url.searchParams);
+  if ("error" in range) {
+    return financeBadRequest(range.error);
+  }
+
+  const pagination = validateJournalPagination(
+    url.searchParams.get("page"),
+    url.searchParams.get("size")
+  );
+  if (pagination.error) {
+    return financeBadRequest(pagination.error);
+  }
+
+  const forwarded = new URLSearchParams({
+    from: range.from,
+    to: range.to,
+  });
+  if (pagination.page !== null) {
+    forwarded.set("page", String(pagination.page));
+  }
+  if (pagination.size !== null) {
+    forwarded.set("size", String(pagination.size));
+  }
+
+  const backendPath = `/api/v1/properties/${encodeURIComponent(
+    propertyId
+  )}/finance/${bookEndpoint}?${forwarded.toString()}`;
+
+  return proxyToBackend(request, backendPath);
 }

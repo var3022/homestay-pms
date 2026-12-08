@@ -173,6 +173,64 @@ export interface FinanceJournalEntriesResponse {
   entries: FinanceJournalEntryItem[];
 }
 
+export interface FinanceAccountBookMetadata {
+  propertyId: string;
+  propertyName: string;
+  currency: string;
+  propertyTimezone: string;
+  bookType: "CASH" | "BANK" | string;
+  accountId: string;
+  accountCode: string;
+  accountName: string;
+  standardMappingCode: string;
+  from: string;
+  to: string;
+}
+
+export interface FinanceAccountBookSummary {
+  openingBalance: DecimalAmount;
+  periodDebitTotal: DecimalAmount;
+  periodCreditTotal: DecimalAmount;
+  periodNetMovement: DecimalAmount;
+  closingBalance: DecimalAmount;
+}
+
+export interface FinanceAccountBookMovementItem {
+  journalEntryId: string;
+  journalLineId: string;
+  entryNumber: string;
+  accountingDate: string;
+  transactionDate: string;
+  lineNumber: number;
+  entryType: string;
+  entryStatus: string;
+  debitAmount: DecimalAmount;
+  creditAmount: DecimalAmount;
+  signedMovement: DecimalAmount;
+  runningBalance: DecimalAmount;
+  journalDescription: string;
+  lineDescription: string | null;
+  reference: string | null;
+  sourceType: string | null;
+  sourceId: string | null;
+  reversalOfEntryId: string | null;
+  reversedByEntryId: string | null;
+  reservationId: string | null;
+  guestId: string | null;
+}
+
+export interface FinanceAccountBookResponse {
+  metadata: FinanceAccountBookMetadata;
+  summary: FinanceAccountBookSummary;
+  page: number;
+  size: number;
+  totalElements: number;
+  totalPages: number;
+  hasNext: boolean;
+  hasPrevious: boolean;
+  movements: FinanceAccountBookMovementItem[];
+}
+
 const ISO_DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
 const MAX_CUSTOM_RANGE_DAYS = 1830;
 
@@ -407,6 +465,7 @@ export function formatIsoDateDisplay(iso: string): string {
 }
 
 export const DEFAULT_JOURNAL_PAGE_SIZE = 25;
+export const DEFAULT_ACCOUNT_BOOK_PAGE_SIZE = 50;
 export const MAX_JOURNAL_PAGE_SIZE = 100;
 export const JOURNAL_PAGE_SIZE_OPTIONS = [10, 25, 50, 100] as const;
 
@@ -519,10 +578,12 @@ export interface JournalPaginationDisplay {
   summaryText: string;
 }
 
-export function describeJournalPagination(
+export function describePaginatedItems(
   page: number,
   totalPages: number,
-  totalElements: number
+  totalElements: number,
+  singularLabel: string,
+  pluralLabel: string
 ): JournalPaginationDisplay {
   const safePage = Number.isFinite(page) && page >= 0 ? Math.trunc(page) : 0;
   const safeTotalPages =
@@ -531,14 +592,14 @@ export function describeJournalPagination(
     Number.isFinite(totalElements) && totalElements > 0
       ? Math.trunc(totalElements)
       : 0;
-  const entryWord = safeTotalElements === 1 ? "entry" : "entries";
+  const itemWord = safeTotalElements === 1 ? singularLabel : pluralLabel;
 
   if (safeTotalPages === 0 || safeTotalElements === 0) {
     return {
       status: "empty",
       isOutOfRange: false,
       lastPageIndex: 0,
-      summaryText: "0 total matching entries",
+      summaryText: `0 total matching ${pluralLabel}`,
     };
   }
 
@@ -548,7 +609,7 @@ export function describeJournalPagination(
       status: "out_of_range",
       isOutOfRange: true,
       lastPageIndex: safeTotalPages - 1,
-      summaryText: `Requested page is outside the available range (${safeTotalPages} available ${pageWord} • ${safeTotalElements} total matching ${entryWord})`,
+      summaryText: `Requested page is outside the available range (${safeTotalPages} available ${pageWord} • ${safeTotalElements} total matching ${itemWord})`,
     };
   }
 
@@ -556,6 +617,22 @@ export function describeJournalPagination(
     status: "ok",
     isOutOfRange: false,
     lastPageIndex: safeTotalPages - 1,
-    summaryText: `Showing page ${safePage + 1} of ${safeTotalPages} • ${safeTotalElements} total matching ${entryWord}`,
+    summaryText: `Showing page ${safePage + 1} of ${safeTotalPages} • ${safeTotalElements} total matching ${itemWord}`,
   };
+}
+
+export function describeJournalPagination(
+  page: number,
+  totalPages: number,
+  totalElements: number
+): JournalPaginationDisplay {
+  return describePaginatedItems(page, totalPages, totalElements, "entry", "entries");
+}
+
+export function describeAccountBookPagination(
+  page: number,
+  totalPages: number,
+  totalElements: number
+): JournalPaginationDisplay {
+  return describePaginatedItems(page, totalPages, totalElements, "movement", "movements");
 }

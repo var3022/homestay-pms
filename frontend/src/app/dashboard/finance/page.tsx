@@ -405,6 +405,18 @@ export default function FinanceDashboardPage() {
               >
                 Journal Entries
               </Link>
+              <Link
+                href="/dashboard/finance/cashbook"
+                className="rounded-lg px-3 py-2 text-xs text-[#59675e] hover:bg-[#f3f5f1]"
+              >
+                Cashbook
+              </Link>
+              <Link
+                href="/dashboard/finance/bankbook"
+                className="rounded-lg px-3 py-2 text-xs text-[#59675e] hover:bg-[#f3f5f1]"
+              >
+                Bankbook
+              </Link>
             </div>
             <span
               aria-disabled="true"
@@ -484,6 +496,18 @@ export default function FinanceDashboardPage() {
                     className="rounded-full border border-[#dce2d9] bg-white px-4 py-2 text-xs font-medium text-[#294638] transition hover:bg-[#f5f6f3]"
                   >
                     Journal Entries
+                  </Link>
+                  <Link
+                    href="/dashboard/finance/cashbook"
+                    className="rounded-full border border-[#dce2d9] bg-white px-4 py-2 text-xs font-medium text-[#294638] transition hover:bg-[#f5f6f3]"
+                  >
+                    Cashbook
+                  </Link>
+                  <Link
+                    href="/dashboard/finance/bankbook"
+                    className="rounded-full border border-[#dce2d9] bg-white px-4 py-2 text-xs font-medium text-[#294638] transition hover:bg-[#f5f6f3]"
+                  >
+                    Bankbook
                   </Link>
                 </>
               )}

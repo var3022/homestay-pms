@@ -5,7 +5,12 @@ import type { ReactNode } from "react";
 import { StaffHeader } from "@/app/dashboard/StaffHeader";
 import type { FinanceErrorState } from "@/lib/finance/client";
 
-type ActiveFinanceTab = "overview" | "profit-loss" | "journal-entries";
+type ActiveFinanceTab =
+  | "overview"
+  | "profit-loss"
+  | "journal-entries"
+  | "cashbook"
+  | "bankbook";
 
 interface FinanceWorkspaceShellProps {
   activeTab: ActiveFinanceTab;
@@ -29,6 +34,16 @@ const FINANCE_SUBNAV: { key: ActiveFinanceTab; href: string; label: string }[] =
     key: "journal-entries",
     href: "/dashboard/finance/journal-entries",
     label: "Journal Entries",
+  },
+  {
+    key: "cashbook",
+    href: "/dashboard/finance/cashbook",
+    label: "Cashbook",
+  },
+  {
+    key: "bankbook",
+    href: "/dashboard/finance/bankbook",
+    label: "Bankbook",
   },
 ];
 
