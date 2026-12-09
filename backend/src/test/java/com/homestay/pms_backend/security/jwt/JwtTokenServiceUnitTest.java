@@ -124,10 +124,11 @@ class JwtTokenServiceUnitTest {
         String[] parts = dto.token().split("\\.");
         assertThat(parts).hasSize(3);
 
-        // Tamper with last character of signature
-        char lastChar = parts[2].charAt(parts[2].length() - 1);
-        char tamperedChar = (lastChar == 'A') ? 'B' : 'A';
-        String tamperedToken = parts[0] + "." + parts[1] + "." + parts[2].substring(0, parts[2].length() - 1) + tamperedChar;
+        // Deterministically flip a bit in the decoded signature bytes (avoids base64url trailing padding bits)
+        byte[] sigBytes = Base64.getUrlDecoder().decode(parts[2]);
+        sigBytes[0] ^= 0x01;
+        String tamperedSignature = Base64.getUrlEncoder().withoutPadding().encodeToString(sigBytes);
+        String tamperedToken = parts[0] + "." + parts[1] + "." + tamperedSignature;
 
         assertThatThrownBy(() -> jwtTokenService.validateAccessToken(tamperedToken))
                 .isInstanceOf(JwtValidationException.class);

@@ -566,6 +566,21 @@ public class FinanceBankReconciliationMatchingServiceImpl implements FinanceBank
         match.setUnmatchReason(reason);
 
         FinanceBankReconciliationMatch saved = matchRepository.saveAndFlush(match);
+        // Release any active V29 draft session claim for this unmatched match
+        jdbcTemplate.update(
+                """
+                UPDATE finance_bank_reconciliation_session_matches
+                SET claim_active = FALSE
+                WHERE match_id = :matchId
+                  AND property_id = :propertyId
+                  AND bank_account_id = :bankAccountId
+                  AND claim_active = TRUE
+                """,
+                new MapSqlParameterSource()
+                        .addValue("matchId", saved.getId())
+                        .addValue("propertyId", propertyId)
+                        .addValue("bankAccountId", bankAccountId)
+        );
         appendMatchAuditEvent(saved, "BANK_RECONCILIATION_MATCH_UNMATCHED", actor, reason);
         return toResponse(saved, false);
     }
