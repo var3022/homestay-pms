@@ -6,7 +6,7 @@ RETURNS TRIGGER
 LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = public, pg_temp
-AS $
+AS $$
 DECLARE
     v_target_id UUID;
     v_actor VARCHAR(100);
