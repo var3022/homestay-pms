@@ -11,6 +11,8 @@ import com.homestay.pms_backend.repository.PropertyRepository;
 import com.homestay.pms_backend.repository.PublicBookingHoldRepository;
 import com.homestay.pms_backend.repository.RoomRepository;
 import com.homestay.pms_backend.repository.RoomTypeRepository;
+import com.homestay.pms_backend.service.RoomService;
+import com.homestay.pms_backend.controller.PublicAvailabilityController;
 import com.homestay.pms_backend.test.IsolatedDatabaseTest;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -36,6 +38,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 @IsolatedDatabaseTest
 @TestPropertySource(properties = {
     "public.booking.holds-enabled=true",
+    "public.booking.availability-enabled=true",
+    "public.booking.property-code=HOLD_CI_PUBLIC",
     "public.booking.quote-signing-secret=test-only-disposable-ci-booking-key-2026-strong",
     "auth.jwt.enforcement.enabled=true",
     "TEST_AUTH_JWT_ENFORCEMENT_ENABLED=true"
@@ -47,17 +51,20 @@ class PublicBookingHoldIntegrationTest {
     @Autowired private PropertyRepository properties;
     @Autowired private RoomTypeRepository types;
     @Autowired private RoomRepository rooms;
+    @Autowired private RoomService roomService;
+    @Autowired private PublicAvailabilityController availability;
     @Autowired private Environment environment;
 
     private UUID propertyId;
     private UUID typeId;
+    private UUID roomId;
     private LocalDate checkIn;
     private LocalDate checkOut;
 
     @BeforeEach
     void setup() {
         Property property = new Property();
-        property.setCode("HOLD_CI_" + UUID.randomUUID().toString().substring(0, 8));
+        property.setCode("HOLD_CI_PUBLIC");
         property.setName("Disposable Hold Property");
         property.setAddressLine1("CI Street");
         property.setCity("Test City");
@@ -86,7 +93,7 @@ class PublicBookingHoldIntegrationTest {
         room.setStatus(RoomStatus.AVAILABLE);
         room.setHousekeepingStatus(HousekeepingStatus.CLEAN);
         room.setActive(true);
-        rooms.saveAndFlush(room);
+        roomId = rooms.saveAndFlush(room).getId();
         checkIn = LocalDate.now(ZoneId.of("Asia/Kolkata")).plusDays(4);
         checkOut = checkIn.plusDays(2);
     }
@@ -132,6 +139,25 @@ class PublicBookingHoldIntegrationTest {
         assertThat(holds.findActiveDemandIntervals(propertyId, typeId, Instant.now())).isEmpty();
         assertThat(service.hold(secondQuote, propertyId).getQuoteId())
                 .isNotEqualTo(hold.getQuoteId());
+    }
+
+
+    @Test
+    void guestHoldBlocksCapacityReductionAndPublicAvailability() {
+        assertThat(availability.getAvailability(checkIn, checkOut)
+                .getBody().rooms().get(0).availableUnits()).isEqualTo(1);
+        String token = quote(UUID.randomUUID(), Instant.now().plusSeconds(600));
+        service.hold(token, propertyId);
+        assertThat(availability.getAvailability(checkIn, checkOut)
+                .getBody().rooms().get(0).availableUnits()).isZero();
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(
+                () -> roomService.deactivateRoom(roomId))
+                .isInstanceOf(com.homestay.pms_backend.exception.BusinessValidationException.class);
+        service.release(token, propertyId);
+        assertThat(availability.getAvailability(checkIn, checkOut)
+                .getBody().rooms().get(0).availableUnits()).isEqualTo(1);
+        roomService.deactivateRoom(roomId);
     }
 
     @Test
