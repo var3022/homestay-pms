@@ -400,12 +400,7 @@ public class SupplierBillPaymentServiceImpl implements SupplierBillPaymentServic
         }
 
         // STEP 10: Emit Finance Audit Event
-        String auditPayload = String.format(
-                "{\"paymentNumber\":\"%s\",\"expenseNumber\":\"%s\",\"vendorId\":\"%s\",\"vendorName\":\"%s\",\"method\":\"%s\",\"amount\":%s,\"journalEntryNumber\":\"%s\",\"idempotencyKey\":\"%s\"}",
-                paymentNumber, sourceBill.getExpenseNumber(), vendor.getId(), escapeJson(vendor.getVendorName()),
-                request.getPaymentMethod(), amount, journalEntryNumber, escapeJson(cleanIdempotencyKey)
-        );
-        insertFinanceAuditEvent(property.getId(), "SUPPLIER_BILL_PAYMENT_POSTED", "SUPPLIER_BILL_PAYMENT", saved.getId(), auditPayload, actor);
+        // V40 AFTER INSERT trigger records the immutable payment audit event.
 
         // STEP 11: Complete HTTP Idempotency Claim
         if (idempotencyService != null && claimOutcome instanceof ClaimOutcome.Claimed claimed) {
@@ -609,16 +604,6 @@ public class SupplierBillPaymentServiceImpl implements SupplierBillPaymentServic
             }
             return null;
         });
-    }
-
-    private void insertFinanceAuditEvent(
-            UUID propertyId, String eventType, String aggregateType,
-            UUID aggregateId, String payload, String performedBy
-    ) {
-        jdbcTemplate.update(
-                "INSERT INTO finance_audit_events (property_id, event_type, aggregate_type, aggregate_id, payload, performed_by) VALUES (?, ?, ?, ?, ?::jsonb, ?)",
-                propertyId, eventType, aggregateType, aggregateId, payload, performedBy
-        );
     }
 
     private String resolveCurrentActor() {
