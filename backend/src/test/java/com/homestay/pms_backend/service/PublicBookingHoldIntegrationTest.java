@@ -16,6 +16,9 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.core.env.Environment;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.test.context.TestPropertySource;
 
 import java.math.BigDecimal;
@@ -44,6 +47,7 @@ class PublicBookingHoldIntegrationTest {
     @Autowired private PropertyRepository properties;
     @Autowired private RoomTypeRepository types;
     @Autowired private RoomRepository rooms;
+    @Autowired private Environment environment;
 
     private UUID propertyId;
     private UUID typeId;
@@ -98,8 +102,15 @@ class PublicBookingHoldIntegrationTest {
     @AfterEach
     void cleanup() {
         if (propertyId != null) {
-            holds.deleteAll(holds.findAll().stream()
-                    .filter(h -> propertyId.equals(h.getPropertyId())).toList());
+            // pms_app intentionally has no DELETE on holds. Only the disposable
+            // test admin cleans the synthetic fixture; do not widen runtime GRANT.
+            DriverManagerDataSource admin = new DriverManagerDataSource();
+            admin.setDriverClassName("org.postgresql.Driver");
+            admin.setUrl(environment.getRequiredProperty("TEST_FLYWAY_URL"));
+            admin.setUsername("pms_admin");
+            admin.setPassword(environment.getRequiredProperty("TEST_FLYWAY_PASSWORD"));
+            new JdbcTemplate(admin).update(
+                    "DELETE FROM public_booking_holds WHERE property_id = ?", propertyId);
             rooms.deleteAll(rooms.findByPropertyId(propertyId));
             types.deleteAll(types.findByPropertyId(propertyId));
             properties.deleteById(propertyId);
