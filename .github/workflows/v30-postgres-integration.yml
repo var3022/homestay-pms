@@ -1,0 +1,93 @@
+name: V30 Isolated PostgreSQL Integration
+
+on:
+  push:
+    branches:
+      - development/v30-reconciliation
+  pull_request:
+    paths:
+      - "backend/**"
+      - "scripts/**"
+      - ".github/workflows/v30-postgres-integration.yml"
+  workflow_dispatch:
+
+jobs:
+  integration:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        ports:
+          - 5433:5432
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: ci_postgres_only
+          POSTGRES_DB: v7_disposable_db
+        options: >-
+          --health-cmd "pg_isready -U postgres -d v7_disposable_db"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: "5433"
+      PGDATABASE: v7_disposable_db
+      TEST_DATASOURCE_URL: jdbc:postgresql://127.0.0.1:5433/v7_disposable_db
+      TEST_FLYWAY_URL: jdbc:postgresql://127.0.0.1:5433/v7_disposable_db
+      TEST_AUTH_DATASOURCE_URL: jdbc:postgresql://127.0.0.1:5433/v7_disposable_db
+      TEST_RECONCILIATION_URL: jdbc:postgresql://127.0.0.1:5433/v7_disposable_db
+      TEST_DATASOURCE_PASSWORD: ci_app_only
+      TEST_FLYWAY_PASSWORD: ci_admin_only
+      TEST_AUTH_DATASOURCE_PASSWORD: ci_auth_only
+      TEST_RECONCILIATION_PASSWORD: ci_recon_only
+      TEST_AUTH_DATASOURCE_ENABLED: "true"
+      TEST_RECONCILIATION_ENABLED: "true"
+      TEST_FLYWAY_ENABLED: "false"
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+          cache-dependency-path: backend/pom.xml
+      - name: Install disposable PostgreSQL client
+        run: sudo apt-get update -qq && sudo apt-get install -y postgresql-client
+      - name: Provision disposable database users and schema
+        env:
+          PGPASSWORD: ci_postgres_only
+        run: |
+          psql -v ON_ERROR_STOP=1 <<'SQL'
+          CREATE ROLE pms_admin LOGIN PASSWORD 'ci_admin_only';
+          CREATE ROLE pms_app LOGIN PASSWORD 'ci_app_only';
+          CREATE ROLE pms_auth LOGIN PASSWORD 'ci_auth_only';
+          CREATE ROLE pms_finance_admin LOGIN PASSWORD 'ci_finance_only';
+          CREATE ROLE pms_recon LOGIN NOINHERIT PASSWORD 'ci_recon_only';
+          GRANT ALL PRIVILEGES ON DATABASE v7_disposable_db TO pms_admin;
+          ALTER SCHEMA public OWNER TO pms_admin;
+          GRANT USAGE ON SCHEMA public TO pms_app, pms_auth, pms_finance_admin, pms_recon;
+          SQL
+      - name: Apply V1-V30 migration SQL to disposable database
+        env:
+          PGUSER: pms_admin
+          PGPASSWORD: ci_admin_only
+        run: |
+          set -euo pipefail
+          while IFS= read -r migration; do
+            echo "Applying $(basename "$migration")"
+            psql -v ON_ERROR_STOP=1 -1 -f "$migration" >/dev/null
+          done < <(find backend/src/main/resources/db/migration -maxdepth 1 -name 'V*__*.sql' | sort -V)
+      - name: Apply runtime grants on disposable database
+        env:
+          PGUSER: postgres
+          PGPASSWORD: ci_postgres_only
+        run: |
+          psql -v ON_ERROR_STOP=1 -f scripts/roles_and_grants.sql >/dev/null
+          psql -v ON_ERROR_STOP=1 -f scripts/post_v9_grants.sql >/dev/null
+          psql -v ON_ERROR_STOP=1 -f scripts/post_v10_grants.sql >/dev/null
+      - name: Run isolated finalization integration test
+        working-directory: backend
+        run: mvn -B -ntp -Dtest=FinanceBankReconciliationFinalizationIntegrationTest test
