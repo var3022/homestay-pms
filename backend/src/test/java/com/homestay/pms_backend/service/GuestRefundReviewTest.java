@@ -1,7 +1,6 @@
 package com.homestay.pms_backend.service;
 
 import com.homestay.pms_backend.exception.BusinessValidationException;
-import com.homestay.pms_backend.security.authorization.StaffOperation;
 import com.homestay.pms_backend.security.authorization.StaffRole;
 import org.junit.jupiter.api.Test;
 
@@ -33,8 +32,8 @@ class GuestRefundReviewTest {
         for (StaffRole role : new StaffRole[]{StaffRole.ACCOUNTANT, StaffRole.VIEWER}) {
             assertThatThrownBy(() -> request(role)).isInstanceOf(BusinessValidationException.class);
         }
-        assertThat(StaffOperation.GUEST_REFUND_DISBURSE.isAuthorized(StaffRole.RECEPTIONIST)).isFalse();
-        assertThat(StaffOperation.GUEST_REFUND_DISBURSE.isAuthorized(StaffRole.ACCOUNTANT)).isFalse();
+        assertThat(GuestRefundRolePolicy.permits(GuestRefundRolePolicy.Action.DISBURSE, StaffRole.RECEPTIONIST)).isFalse();
+        assertThat(GuestRefundRolePolicy.permits(GuestRefundRolePolicy.Action.DISBURSE, StaffRole.ACCOUNTANT)).isFalse();
     }
 
     @Test
