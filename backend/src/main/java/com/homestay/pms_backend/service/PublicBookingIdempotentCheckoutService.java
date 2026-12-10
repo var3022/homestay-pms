@@ -4,6 +4,7 @@ import com.homestay.pms_backend.entity.PublicBookingHold;
 import com.homestay.pms_backend.exception.BusinessValidationException;
 import com.homestay.pms_backend.repository.PublicBookingHoldRepository;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -35,6 +36,7 @@ public class PublicBookingIdempotentCheckoutService {
     private final PublicBookingQuoteSigner signer;
     private final Clock clock;
 
+    @Autowired
     public PublicBookingIdempotentCheckoutService(JdbcTemplate jdbc,
             PublicBookingCheckoutPreparationService preparation,
             PublicBookingHoldRepository holds, PublicBookingQuoteSigner signer) {
