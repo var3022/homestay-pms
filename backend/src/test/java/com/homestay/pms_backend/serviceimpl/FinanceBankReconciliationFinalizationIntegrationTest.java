@@ -577,7 +577,9 @@ class FinanceBankReconciliationFinalizationIntegrationTest {
             mockMvc.perform(post(bankUrl + "/sessions/" + aprSessId + "/finalize")
                             .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
                             .header("Idempotency-Key", "fin-apr-audit-fail"))
-                    .andExpect(status().isBadRequest());
+                    .andExpect(status().isInternalServerError())
+                    .andExpect(result -> assertThat(result.getResponse().getContentAsString())
+                            .doesNotContain("Simulated audit failure"));
         } finally {
             adminJdbcTemplate.execute("DROP TRIGGER IF EXISTS trg_test_fail_recon_audit ON finance_audit_events; DROP FUNCTION IF EXISTS fn_test_fail_recon_audit();");
         }
