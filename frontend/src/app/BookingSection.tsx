@@ -32,6 +32,7 @@ export default function BookingSection() {
 	const [availability, setAvailability] = useState<LiveAvailability | null>(null);
 	const [availabilityError, setAvailabilityError] = useState("");
 	const [checkingAvailability, setCheckingAvailability] = useState(false);
+	const liveAvailabilityEnabled = process.env.NEXT_PUBLIC_AVAILABILITY_ENABLED === "true";
 
 	const checkOutMin = checkIn ? getNextDay(checkIn) : (today ? getNextDay(today) : undefined);
 
@@ -163,6 +164,7 @@ export default function BookingSection() {
 					</label>
 
 					<div className="booking-actions">
+{liveAvailabilityEnabled && (
 						<button type="button"
 							className="btn-explore-cta"
 							disabled={checkingAvailability || !checkIn || !checkOut}
@@ -171,6 +173,7 @@ export default function BookingSection() {
 							<span>{checkingAvailability ? "Checking rooms…" : "Check Live Availability"}</span>
 							<span aria-hidden="true">↗</span>
 						</button>
+						)}
 						<button
 							type="button"
 							className="btn-enquire-cta"
