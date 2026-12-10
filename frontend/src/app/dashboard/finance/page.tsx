@@ -492,6 +492,12 @@ export default function FinanceDashboardPage() {
               {(!errorState || errorState.kind !== "forbidden") && (
                 <>
                   <Link
+                    href="/dashboard/finance/manual-entry"
+                    className="rounded-full bg-[#294638] px-4 py-2 text-xs font-semibold text-white transition hover:bg-[#355746]"
+                  >
+                    Record a Transaction
+                  </Link>
+                  <Link
                     href="/dashboard/finance/profit-loss"
                     className="rounded-full border border-[#dce2d9] bg-white px-4 py-2 text-xs font-medium text-[#294638] transition hover:bg-[#f5f6f3]"
                   >
