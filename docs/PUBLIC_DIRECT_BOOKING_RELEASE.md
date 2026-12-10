@@ -39,6 +39,33 @@ guest IDs and client-supplied room prices; they must **never** be made public.
 5. No direct payment should be accepted until settlement and refunds are
    reconciled with the finance journals.
 
+## Approved customer journey and payment timing
+
+Two independent choices are always available to the guest:
+
+- **Enquire:** send dates, room preference and questions. No inventory hold,
+  payment request or confirmed reservation is created. Staff may respond.
+- **Book Now:** after a valid inventory result and authoritative server-issued
+  total, the guest selects a payment option and proceeds through secure checkout.
+  A booking becomes CONFIRMED only when the **required amount has been verified
+  by the server** and the reservation is atomically allocated. Do not interpret
+  frontend redirects, WhatsApp messages or an enquiry as payment success.
+
+Eligibility uses the **Asia/Kolkata local calendar date at the time of the
+booking**, not an arbitrary fixed 72-hour window:
+
+- Check-in 3 or more calendar days later: customer can pay the configured
+  **advance** or pay **100%** now. The remainder is due after check-in.
+- Check-in 0, 1 or 2 calendar days later: **100%** is required to confirm.
+- Enquiry remains available in both cases.
+- If `PUBLIC_BOOKING_ADVANCE_PERCENT` has not been approved and configured
+  to a value 1-99, partial payment is disabled (full payment only).
+- All totals, tax, payment amounts, and the status transition must be validated
+  again on the **server**. These response terms are explanatory only.
+
+The frontend presents these terms when live inventory is available; secure
+checkout itself is **not yet connected** and instant booking remains disabled.
+
 ## Remaining tasks for genuine instant booking
 
 1. **Authoritative server-side rates:** effective-date tariff and package
