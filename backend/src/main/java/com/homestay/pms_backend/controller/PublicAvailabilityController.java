@@ -9,6 +9,7 @@ import com.homestay.pms_backend.repository.PropertyRepository;
 import com.homestay.pms_backend.repository.ReservationRoomRepository;
 import com.homestay.pms_backend.repository.RoomRepository;
 import com.homestay.pms_backend.repository.RoomTypeRepository;
+import com.homestay.pms_backend.service.RoomInventoryCalculator;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.format.annotation.DateTimeFormat;
@@ -109,25 +110,9 @@ public class PublicAvailabilityController {
                 .body(new AvailabilityResponse(checkIn, checkOut, false, result));
     }
 
-    static long maxOverlappingUnits(List<Object[]> intervals,
-                                    LocalDate checkIn, LocalDate checkOut) {
-        TreeMap<LocalDate, Long> events = new TreeMap<>();
-        for (Object[] row : intervals) {
-            LocalDate from = (LocalDate) row[0];
-            LocalDate until = (LocalDate) row[1];
-            long units = ((Number) row[2]).longValue();
-            LocalDate start = from.isAfter(checkIn) ? from : checkIn;
-            LocalDate end = until.isBefore(checkOut) ? until : checkOut;
-            if (units <= 0 || !start.isBefore(end)) continue;
-            events.merge(start, units, Long::sum);
-            events.merge(end, -units, Long::sum);
-        }
-        long active = 0, max = 0;
-        for (Map.Entry<LocalDate, Long> event : events.entrySet()) {
-            if (!event.getKey().isBefore(checkOut)) break;
-            active += event.getValue();
-            max = Math.max(max, active);
-        }
-        return max;
+    static long maxOverlappingUnits(
+            List<Object[]> intervals, LocalDate checkIn, LocalDate checkOut) {
+        return RoomInventoryCalculator.maxOverlappingUnits(intervals, checkIn, checkOut);
     }
+
 }
