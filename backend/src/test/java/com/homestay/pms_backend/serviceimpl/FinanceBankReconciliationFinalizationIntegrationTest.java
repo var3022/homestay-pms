@@ -237,6 +237,12 @@ class FinanceBankReconciliationFinalizationIntegrationTest {
                 "UPDATE finance_bank_reconciliation_matches SET status = 'FINALIZED' WHERE id = ?", decMatchId
         )).isInstanceOf(DataAccessException.class);
 
+        // The dedicated finalization identity has EXECUTE on the routine only,
+        // never SELECT or direct UPDATE privileges on the underlying finance tables.
+        assertThatThrownBy(() -> reconciliationJdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM finance_bank_reconciliation_sessions", Integer.class
+        )).hasMessageContaining("permission denied");
+
         // pms_app cannot call a privileged SECURITY DEFINER finalizer with forged actor data.
         assertThatThrownBy(() -> appJdbcTemplate.queryForObject(
                 "SELECT fn_finalize_bank_reconciliation_session(?::UUID, ?::UUID, ?::UUID, ?, ?)",
