@@ -192,6 +192,30 @@ jobs:
               END IF;
           END $refund_review_guard$;
           SQL
+      - name: Verify V45 advance request is callable only through narrow function
+        env:
+          PGUSER: postgres
+          PGPASSWORD: ci_postgres_only
+        run: |
+          psql -v ON_ERROR_STOP=1 <<'SQL'
+          DO $v45_guard$
+          BEGIN
+            IF to_regprocedure('public.fn_v45_submit_advance_refund_request(uuid,uuid,uuid,numeric,character varying,character varying,character varying,uuid)') IS NULL THEN
+              RAISE EXCEPTION 'Missing V45 advance refund request function';
+            END IF;
+            IF NOT has_function_privilege('pms_app',
+                 'public.fn_v45_submit_advance_refund_request(uuid,uuid,uuid,numeric,character varying,character varying,character varying,uuid)', 'EXECUTE') THEN
+              RAISE EXCEPTION 'V45 request function not available to application';
+            END IF;
+            IF has_function_privilege('pms_auth',
+                 'public.fn_v45_submit_advance_refund_request(uuid,uuid,uuid,numeric,character varying,character varying,character varying,uuid)', 'EXECUTE')
+               OR has_function_privilege('pms_recon',
+                 'public.fn_v45_submit_advance_refund_request(uuid,uuid,uuid,numeric,character varying,character varying,character varying,uuid)', 'EXECUTE')
+               OR has_table_privilege('pms_app','public.guest_refund_requests','INSERT') THEN
+              RAISE EXCEPTION 'V45 grants exceed minimum authority';
+            END IF;
+          END $v45_guard$;
+          SQL
       - name: Apply restricted runtime grants
         env:
           PGUSER: postgres
