@@ -100,6 +100,10 @@ REVOKE CREATE ON SCHEMA public FROM pms_app, pms_finance_admin, pms_auth, pms_re
 -- 5. Revoke Default PUBLIC Execution on All Routines
 REVOKE ALL ON ALL FUNCTIONS IN SCHEMA public FROM PUBLIC;
 REVOKE ALL ON ALL PROCEDURES IN SCHEMA public FROM PUBLIC;
+-- Future SECURITY DEFINER routines must not inherit PostgreSQL's default
+-- PUBLIC EXECUTE privilege. Specific approved callers are granted explicitly.
+ALTER DEFAULT PRIVILEGES FOR ROLE pms_admin IN SCHEMA public
+    REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC;
 
 -- 6. V1-V6 Operational Table Grants for Runtime Role (pms_app)
 GRANT SELECT, INSERT, UPDATE, DELETE ON 
