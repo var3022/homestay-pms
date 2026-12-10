@@ -1003,4 +1003,116 @@ class AdvanceReceiptIntegrationTest {
         )).isInstanceOf(DataAccessException.class)
           .hasMessageContaining("Financial integrity violation");
     }
+
+    @Test
+    @DisplayName("V45-V48: authenticated-role source reservation, independent review and verified refund journal")
+    void testV48_SourceLinkedVerifiedAdvanceRefundIsBalancedAndIdempotent() {
+        AdvanceReceiptCreateRequest receiptRequest = new AdvanceReceiptCreateRequest();
+        receiptRequest.setPaymentMethod(PaymentMethod.CASH);
+        receiptRequest.setAmount(new BigDecimal("5000.00"));
+        AdvanceReceiptResponse postedReceipt = advanceReceiptService.recordAdvanceReceipt(
+                testFolio.getId(), UUID.randomUUID().toString(), receiptRequest);
+
+        JdbcTemplate admin = createAdminJdbcTemplate();
+        UUID requester = UUID.randomUUID();
+        UUID reviewer = UUID.randomUUID();
+        UUID verifier = UUID.randomUUID();
+        String hash = "$2a$12$" + "A".repeat(53);
+        String suffix = UUID.randomUUID().toString().replace("-", "");
+        try {
+            admin.update("INSERT INTO staff_users(id,email,password_hash,first_name) VALUES(?,?,?,'QA')",
+                    requester, "refund-req-" + suffix + "@example.test", hash);
+            admin.update("INSERT INTO staff_users(id,email,password_hash,first_name) VALUES(?,?,?,'QA')",
+                    reviewer, "refund-review-" + suffix + "@example.test", hash);
+            admin.update("INSERT INTO staff_users(id,email,password_hash,first_name) VALUES(?,?,?,'QA')",
+                    verifier, "refund-verifier-" + suffix + "@example.test", hash);
+            admin.update("INSERT INTO staff_property_roles(staff_user_id,property_id,role_code) VALUES(?,?,'RECEPTIONIST')",
+                    requester,testPropertyA.getId());
+            admin.update("INSERT INTO staff_property_roles(staff_user_id,property_id,role_code) VALUES(?,?,'PROPERTY_ADMIN')",
+                    reviewer,testPropertyA.getId());
+            admin.update("INSERT INTO staff_property_roles(staff_user_id,property_id,role_code) VALUES(?,?,'PROPERTY_ADMIN')",
+                    verifier,testPropertyA.getId());
+
+            String key = UUID.randomUUID().toString();
+            UUID refundId = appJdbcTemplate.queryForObject(
+                    "SELECT fn_v45_submit_advance_refund_request(?,?,?,?,?,?,?,?)", UUID.class,
+                    testPropertyA.getId(), testFolio.getId(), postedReceipt.getId(),
+                    new BigDecimal("2000.00"), "Cancelled before check-in", "Receipt evidence signed",
+                    key, requester);
+            UUID replay = appJdbcTemplate.queryForObject(
+                    "SELECT fn_v45_submit_advance_refund_request(?,?,?,?,?,?,?,?)", UUID.class,
+                    testPropertyA.getId(), testFolio.getId(), postedReceipt.getId(),
+                    new BigDecimal("2000.00"), "Cancelled before check-in", "Receipt evidence signed",
+                    key, requester);
+            assertThat(replay).isEqualTo(refundId);
+
+            assertThatThrownBy(() -> appJdbcTemplate.queryForObject(
+                    "SELECT fn_v45_submit_advance_refund_request(?,?,?,?,?,?,?,?)", UUID.class,
+                    testPropertyA.getId(), testFolio.getId(), postedReceipt.getId(),
+                    new BigDecimal("3500.00"), "Over-reserving liability", "Receipt evidence signed",
+                    UUID.randomUUID().toString(), requester)).isInstanceOf(DataAccessException.class);
+
+            assertThatThrownBy(() -> appJdbcTemplate.queryForObject(
+                    "SELECT fn_v46_review_advance_refund_request(?,?,?,?,?,?)", UUID.class,
+                    testPropertyA.getId(), refundId, "APPROVED", "Self review", "Self evidence",
+                    requester)).isInstanceOf(DataAccessException.class);
+
+            UUID reviewId = appJdbcTemplate.queryForObject(
+                    "SELECT fn_v46_review_advance_refund_request(?,?,?,?,?,?)", UUID.class,
+                    testPropertyA.getId(), refundId, "APPROVED", "Original receipt checked",
+                    "Independent approval evidence", reviewer);
+            assertThat(reviewId).isNotNull();
+            assertThatThrownBy(() -> appJdbcTemplate.queryForObject(
+                    "SELECT fn_v48_record_verified_advance_refund(?,?,?,?,?,?,?,?)", UUID.class,
+                    testPropertyA.getId(), refundId, "BANK_PAYMENT", "UTR-" + suffix,
+                    "Bank debit separately confirmed", false, true, reviewer))
+                    .isInstanceOf(DataAccessException.class);
+            assertThatThrownBy(() -> appJdbcTemplate.queryForObject(
+                    "SELECT fn_v48_record_verified_advance_refund(?,?,?,?,?,?,?,?)", UUID.class,
+                    testPropertyA.getId(), refundId, "BANK_PAYMENT", "UTR-" + suffix,
+                    "Bank debit separately confirmed", false, false, verifier))
+                    .isInstanceOf(DataAccessException.class);
+
+            String bankRef = "UTR-" + suffix;
+            UUID payoutId = appJdbcTemplate.queryForObject(
+                    "SELECT fn_v48_record_verified_advance_refund(?,?,?,?,?,?,?,?)", UUID.class,
+                    testPropertyA.getId(), refundId, "BANK_PAYMENT", bankRef,
+                    "Bank debit separately confirmed", false, true, verifier);
+            assertThat(payoutId).isNotNull();
+            assertThat(appJdbcTemplate.queryForObject(
+                    "SELECT status FROM guest_advance_refund_disbursements WHERE id=?", String.class, payoutId))
+                    .isEqualTo("POSTED");
+            UUID journal = appJdbcTemplate.queryForObject(
+                    "SELECT journal_entry_id FROM guest_advance_refund_disbursements WHERE id=?", UUID.class, payoutId);
+            assertThat(appJdbcTemplate.queryForObject(
+                    "SELECT status FROM finance_journal_entries WHERE id=?", String.class, journal))
+                    .isEqualTo("POSTED");
+            List<Map<String, Object>> lines = appJdbcTemplate.queryForList(
+                    "SELECT a.account_code,l.debit_amount,l.credit_amount FROM finance_journal_lines l " +
+                            "JOIN finance_accounts a ON a.property_id=l.property_id AND a.id=l.account_id " +
+                            "WHERE l.journal_entry_id=? ORDER BY l.line_number",journal);
+            assertThat(lines).hasSize(2);
+            assertThat(lines.get(0).get("account_code")).isEqualTo("2100");
+            assertThat(new BigDecimal(lines.get(0).get("debit_amount").toString()))
+                    .isEqualByComparingTo("2000.00");
+            assertThat(lines.get(1).get("account_code")).isEqualTo("1020");
+            assertThat(new BigDecimal(lines.get(1).get("credit_amount").toString()))
+                    .isEqualByComparingTo("2000.00");
+
+            UUID secondPost = appJdbcTemplate.queryForObject(
+                    "SELECT fn_v48_record_verified_advance_refund(?,?,?,?,?,?,?,?)", UUID.class,
+                    testPropertyA.getId(), refundId, "BANK_PAYMENT", bankRef,
+                    "Bank debit separately confirmed", false, true, verifier);
+            assertThat(secondPost).isEqualTo(payoutId);
+            assertThat(appJdbcTemplate.queryForObject(
+                    "SELECT COUNT(*) FROM guest_advance_refund_disbursements WHERE request_id=?",
+                    Integer.class,refundId)).isEqualTo(1);
+            assertThatThrownBy(() -> admin.update(
+                    "UPDATE guest_advance_refund_disbursements SET amount=2500.00 WHERE id=?",payoutId))
+                    .isInstanceOf(DataAccessException.class);
+        } finally {
+            // Synthetic staff fixture only; existing test teardown removes refund/folio/finance rows.
+            admin.update("DELETE FROM staff_users WHERE id IN (?,?,?)",requester,reviewer,verifier);
+        }
+    }
 }
