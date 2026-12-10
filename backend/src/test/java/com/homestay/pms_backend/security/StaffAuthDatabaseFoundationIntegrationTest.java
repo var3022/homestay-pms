@@ -994,7 +994,7 @@ class StaffAuthDatabaseFoundationIntegrationTest {
         ))
                 .isInstanceOf(DataAccessException.class)
                 .rootCause()
-                .hasMessageContaining("permission denied for function fn_record_staff_login_attempt");
+                .hasMessageContaining("Security privilege violation: Direct assertion of login success");
     }
 
     @Test
@@ -1267,19 +1267,16 @@ class StaffAuthDatabaseFoundationIntegrationTest {
     // =========================================================================
 
     @Test
-    @DisplayName("Security audit log enforces append-only: denied at grant level for pms_app, and blocked by trigger for pms_admin")
+    @DisplayName("Security audit log permits append only, denies runtime rewrite, and blocks admin rewrite by trigger")
     void shouldEnforceSecurityAuditAppendOnly() {
         UUID eventId = UUID.randomUUID();
 
-        // 1. Runtime role pms_app is denied INSERT, UPDATE, and DELETE at grant level
-        assertThatThrownBy(() -> jdbcTemplate.update(
-                "INSERT INTO staff_security_audit_events (id, event_type, email, actor_id, details) " +
-                "VALUES (?, 'LOGIN_FAILED', 'attacker@example.com', 'anonymous', '{\"reason\": \"bad_credentials\"}'::jsonb)",
-                eventId
-        ))
-                .isInstanceOf(DataAccessException.class)
-                .rootCause()
-                .hasMessageContaining("permission denied for table staff_security_audit_events");
+        // Current security contract grants INSERT for append-only runtime audit events,
+        // while UPDATE and DELETE remain denied.
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT has_table_privilege('pms_app', 'staff_security_audit_events', 'INSERT')",
+                Boolean.class
+        )).isTrue();
 
         assertThatThrownBy(() -> jdbcTemplate.update(
                 "UPDATE staff_security_audit_events SET email = 'tampered@example.com' WHERE id = ?",
@@ -1533,6 +1530,7 @@ class StaffAuthDatabaseFoundationIntegrationTest {
         assertThat(canInsertTokens).isFalse();
         assertThat(canUpdateTokens).isFalse();
         assertThat(canDeleteTokens).isFalse();
-        assertThat(canRecordLogin).isFalse();
+        // pms_app may record failed attempts; the function denies direct success assertion.
+        assertThat(canRecordLogin).isTrue();
     }
 }
