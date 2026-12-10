@@ -62,4 +62,45 @@ class GuestRefundEligibilityTest {
                 null, inr("10"), inr("0")))
                 .isInstanceOf(BusinessValidationException.class);
     }
+
+    @Test
+    void cannotRefundAnotherReceiptsMoneyUsingFolioWideBalance() {
+        // Guest has ₹10,000 on the folio, but this original receipt was only ₹2,000.
+        assertThat(GuestRefundEligibility.remainingOriginalAdvanceReceipt(
+                inr("2000.00"), inr("500.00"), inr("200.00"), inr("9300.00")))
+                .isEqualByComparingTo("1300.00");
+        assertThatThrownBy(() -> GuestRefundEligibility.validateRequest(
+                GuestRefundEligibility.Source.UNAPPLIED_ADVANCE,
+                inr("1300.01"),
+                GuestRefundEligibility.remainingOriginalAdvanceReceipt(
+                        inr("2000.00"), inr("500.00"), inr("200.00"), inr("9300.00")),
+                inr("0.00")))
+                .isInstanceOf(BusinessValidationException.class);
+    }
+
+    @Test
+    void originalAdvanceIsAlsoLimitedByFolioWideUnappliedBalance() {
+        assertThat(GuestRefundEligibility.remainingOriginalAdvanceReceipt(
+                inr("5000.00"), inr("0.00"), inr("0.00"), inr("750.00")))
+                .isEqualByComparingTo("750.00");
+        assertThatThrownBy(() -> GuestRefundEligibility.remainingOriginalAdvanceReceipt(
+                inr("500.00"), inr("400.00"), inr("150.00"), inr("1500.00")))
+                .isInstanceOf(BusinessValidationException.class);
+    }
+
+    @Test
+    void arRefundRequiresBothOriginalCollectionAndApprovedCredit() {
+        assertThat(GuestRefundEligibility.remainingOriginalArCollection(
+                inr("300.00"), inr("100.00"), inr("1000.00")))
+                .isEqualByComparingTo("200.00");
+        assertThat(GuestRefundEligibility.remainingOriginalArCollection(
+                inr("3000.00"), inr("100.00"), inr("250.00")))
+                .isEqualByComparingTo("250.00");
+        assertThat(GuestRefundEligibility.remainingOriginalArCollection(
+                inr("3000.00"), inr("0.00"), inr("0.00")))
+                .isEqualByComparingTo("0.00");
+        assertThatThrownBy(() -> GuestRefundEligibility.remainingOriginalArCollection(
+                inr("100.00"), inr("100.01"), inr("1000.00")))
+                .isInstanceOf(BusinessValidationException.class);
+    }
 }
