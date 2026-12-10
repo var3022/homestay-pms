@@ -15,8 +15,9 @@ Date: 2026-12-10. No production deployment, merge, or real guest/finance mutatio
 
 ## Verification and outstanding release gates
 
-- Changes are on `integration/v38-disposable-validation`; CI checks are triggered by latest functional commit `28f4f6b6e5f81ae055737ed6d8a4772be17d8591`. Do not claim this revision passes until GitHub Actions confirms it.
+- **PASS:** GitHub Actions run [48566163243](https://github.com/var3022/homestay-pms/actions/runs/48566163243) validated the fixed-asset policy-approval screen, acquisition screen and new proxy tests: **320 frontend tests passed, 0 failed**; TypeScript, ESLint and Next.js production build passed; **1,325 backend tests, 0 failures, 0 errors, 1 intentionally skipped**. Full CI passed.
 - Passing backend integration coverage from earlier V42 run verifies policy, acquisition, depreciation, journal and permission boundaries on synthetic PostgreSQL data.
 - Browser-to-real-Spring-application financial posting and human UAT remain pending.
 - **Important:** If a property is tax-registered or needs input tax-credit splitting, current backend deliberately blocks gross capitalization; never bypass this policy/tax safeguard to enable posting.
+- The CI installation warned of **8 npm dependency vulnerabilities (7 moderate, 1 critical)** before audit classification. These must be triaged and any production-impacting critical issue resolved before launch.
 - Refund/reversal workflow, fail-closed default deployment profile, vetted unified release candidate, real-data backup restore and operator acceptance are still launch blockers.
