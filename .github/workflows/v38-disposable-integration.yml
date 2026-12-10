@@ -3,6 +3,7 @@ on:
   push:
     branches:
       - integration/v38-disposable-validation
+      - feature/guest-refund-safety-foundation
   workflow_dispatch:
 
 permissions:
@@ -115,7 +116,7 @@ jobs:
           GRANT USAGE ON SCHEMA public TO pms_app, pms_auth, pms_finance_admin, pms_recon;
           SQL
           psql -v ON_ERROR_STOP=1 -c 'CREATE DATABASE v8_clean_validation_db OWNER pms_admin;'
-      - name: Migrate complete V1-V42 schema with Flyway on disposable database
+      - name: Migrate complete schema with Flyway on disposable database
         working-directory: backend
         env:
           CI_V38_DB_BOOTSTRAP: "true"
