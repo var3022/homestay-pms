@@ -140,6 +140,35 @@ transaction, verify a provider payment and then confirm. If payment fails
 or the hold expires, clear or expire the hold without falsely recognizing
 revenue. A real customer cannot activate this flow yet.
 
+## V35 approved nightly room rates — database and pricing validated
+
+`V35__create_approved_nightly_booking_tariffs.sql` defines a
+property-scoped, room-type/package-specific nightly tariff catalog.
+Each approved night requires an approving operator identity, timestamp,
+approval reference and explicit tax percentage. No records are preapproved
+or seeded by migration. `pms_app` can **SELECT only**: it cannot approve,
+edit or delete tariffs. Approved rows are protected against subsequent
+mutation, and the database prevents two APPROVED rates for one room,
+package and calendar night.
+
+`PublicBookingApprovedRateService` prices each occupied night from the
+approved server catalog, supports different rates/tax treatments across
+nights, calculates extra guests and rejects stays with any missing
+approved night. No public tariff edit or quote endpoint exists.
+
+**Approval and release:** The owner must authorize the actual La Vivante
+rates, room/package mapping, included amenities, extra-person charges and
+applicable tax treatment. Static website promotional prices and
+synthetic CI prices are NOT valid approved server tariffs. A separate
+privileged and audited operator approval process remains to be designed.
+Before public quote issuance, bind a persistent approved tariff-version
+snapshot to each quote and verify all components on checkout.
+
+**Migration order:** Finance V30-V33, then booking V34 and V35. CI tests
+all migrations in that order against disposable PostgreSQL. Do not
+merge or apply to live databases until production Flyway history is
+reviewed and V30 security prerequisites are met.
+
 ## Remaining tasks for genuine instant booking
 
 1. **Authoritative server-side rates:** effective-date tariff and package
