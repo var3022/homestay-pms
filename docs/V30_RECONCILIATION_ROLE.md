@@ -12,10 +12,11 @@ independently credentialed `pms_recon` database role.
 
 ## Provisioning
 
-1. In an isolated/staging PostgreSQL database, run the maintained role
-   provisioning script (`scripts/roles_and_grants.sql`) with suitable
-   administrative credentials, following the repository's migration/grant
-   ordering. The role is created without a hard-coded password.
+1. In an isolated/staging PostgreSQL database that already has V1-V29,
+   execute `scripts/pre_v30_reconciliation_role.sql` as a PostgreSQL DBA
+   **before** applying V30. It creates and validates the independent role,
+   with no password embedded. Do not run the full role/grants consolidation
+   script in place of this pre-V30 step.
 2. Set a strong, distinct password using your secret manager or PostgreSQL's
    interactive `\\password pms_recon`; never commit it.
 3. Apply the V30 Flyway migration using `pms_admin` only after prior migrations
