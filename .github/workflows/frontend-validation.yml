@@ -1,0 +1,66 @@
+name: PMS Frontend Validation
+
+on:
+  push:
+    branches:
+      - feature/la-vivante-public-site
+  pull_request:
+    paths:
+      - "frontend/**"
+      - ".github/workflows/frontend-validation.yml"
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npx tsc --noEmit
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build
+      - name: Smoke-test production website routes
+        run: |
+          set -euo pipefail
+          npm run start -- --hostname 127.0.0.1 --port 3137 > /tmp/la-vivante-next.log 2>&1 &
+          APP_PID=$!
+          trap 'kill $APP_PID 2>/dev/null || true' EXIT
+          READY=0
+          for attempt in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:3137/ -o /tmp/la-vivante-home.html; then
+              READY=1
+              break
+            fi
+            sleep 2
+          done
+          if [ "$READY" -ne 1 ]; then
+            cat /tmp/la-vivante-next.log
+            exit 1
+          fi
+          curl -fsS http://127.0.0.1:3137/rooms -o /tmp/la-vivante-rooms.html
+          curl -fsS http://127.0.0.1:3137/contact -o /tmp/la-vivante-contact.html
+          grep -qi "La Vivante Homestay" /tmp/la-vivante-home.html
+          grep -qi "La Vivante Homestay" /tmp/la-vivante-rooms.html
+          grep -qi "La Vivante Homestay" /tmp/la-vivante-contact.html
+      - name: Verify five authentic room photos are reachable
+        run: |
+          set -euo pipefail
+          photos=(
+            'https://lavivantegroups.com/images/property/rooms/room-003/standardroom003-1--heic-card.webp'
+            'https://lavivantegroups.com/images/property/rooms/room-102/deluxeroom102-1--heic-card.webp'
+            'https://lavivantegroups.com/images/property/rooms/room-203/premierroom203-1--heic-card.webp'
+            'https://lavivantegroups.com/images/property/rooms/room-101/premierwithbalconyroom101-1--jpg-card.webp'
+            'https://lavivantegroups.com/images/property/rooms/room-103/familyroom103-1--heic-card.webp'
+          )
+          for index in "${!photos[@]}"; do
+            curl -fsSL --retry 2 --connect-timeout 10 --max-time 40 "${photos[$index]}" -o "/tmp/la-vivante-photo-$index.webp"
+            test "$(file -b --mime-type "/tmp/la-vivante-photo-$index.webp")" = "image/webp"
+          done
