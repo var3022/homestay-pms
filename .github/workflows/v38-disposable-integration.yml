@@ -216,6 +216,30 @@ jobs:
             END IF;
           END $v45_guard$;
           SQL
+      - name: Verify V46 approval entrypoint and read-only decision evidence
+        env:
+          PGUSER: postgres
+          PGPASSWORD: ci_postgres_only
+        run: |
+          psql -v ON_ERROR_STOP=1 <<'SQL'
+          DO $v46_guard$
+          BEGIN
+            IF to_regprocedure('public.fn_v46_review_advance_refund_request(uuid,uuid,character varying,character varying,character varying,uuid)') IS NULL THEN
+              RAISE EXCEPTION 'Missing V46 independent review function';
+            END IF;
+            IF NOT has_function_privilege('pms_app',
+                 'public.fn_v46_review_advance_refund_request(uuid,uuid,character varying,character varying,character varying,uuid)', 'EXECUTE') THEN
+              RAISE EXCEPTION 'V46 review entrypoint not executable by application';
+            END IF;
+            IF has_function_privilege('pms_auth',
+                 'public.fn_v46_review_advance_refund_request(uuid,uuid,character varying,character varying,character varying,uuid)', 'EXECUTE')
+               OR has_table_privilege('pms_app','public.guest_refund_review_decisions','INSERT')
+               OR has_table_privilege('pms_app','public.guest_refund_review_decisions','UPDATE')
+               OR has_table_privilege('pms_app','public.guest_refund_review_decisions','DELETE') THEN
+              RAISE EXCEPTION 'V46 grants exceed minimum authority';
+            END IF;
+          END $v46_guard$;
+          SQL
       - name: Apply restricted runtime grants
         env:
           PGUSER: postgres
