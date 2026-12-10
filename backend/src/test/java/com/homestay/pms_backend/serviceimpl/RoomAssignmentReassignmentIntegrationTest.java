@@ -908,7 +908,7 @@ class RoomAssignmentReassignmentIntegrationTest {
     private void cleanupTestData() {
         if (adminJdbcTemplate == null) return;
         adminJdbcTemplate.execute(
-                "ALTER TABLE staff_security_audit_events DISABLE TRIGGER ALL; " +
+                "ALTER TABLE staff_security_audit_events DISABLE TRIGGER USER; " +
                 "ALTER TABLE room_assignment_audit_events DISABLE TRIGGER trg_prevent_room_assignment_audit_mutation;"
         );
         try {
@@ -929,7 +929,7 @@ class RoomAssignmentReassignmentIntegrationTest {
             );
         } finally {
             adminJdbcTemplate.execute(
-                    "ALTER TABLE staff_security_audit_events ENABLE TRIGGER ALL; " +
+                    "ALTER TABLE staff_security_audit_events ENABLE TRIGGER USER; " +
                     "ALTER TABLE room_assignment_audit_events ENABLE TRIGGER trg_prevent_room_assignment_audit_mutation;"
             );
         }
