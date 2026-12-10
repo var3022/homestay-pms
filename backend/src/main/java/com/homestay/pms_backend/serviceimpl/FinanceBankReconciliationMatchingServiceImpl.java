@@ -650,19 +650,15 @@ public class FinanceBankReconciliationMatchingServiceImpl implements FinanceBank
                 match.getStatus(),
                 reason == null ? "" : ",\"reason\":\"" + escapedReason + "\""
         );
-        jdbcTemplate.update(
-                """
-                INSERT INTO finance_audit_events
-                    (property_id, event_type, aggregate_type, aggregate_id, payload, performed_by)
-                VALUES
-                    (:propertyId, :eventType, 'BANK_RECONCILIATION_MATCH', :aggregateId, CAST(:payload AS jsonb), :performedBy)
-                """,
-                new MapSqlParameterSource()
-                        .addValue("propertyId", match.getPropertyId())
-                        .addValue("eventType", eventType)
-                        .addValue("aggregateId", match.getId())
-                        .addValue("payload", payload)
-                        .addValue("performedBy", actor)
+        jdbcTemplate.getJdbcTemplate().queryForObject(
+                "SELECT fn_record_reconciliation_draft_audit(?::UUID, ?, ?, ?::UUID, CAST(? AS jsonb), ?)",
+                Object.class,
+                match.getPropertyId(),
+                eventType,
+                "BANK_RECONCILIATION_MATCH",
+                match.getId(),
+                payload,
+                actor
         );
     }
 
