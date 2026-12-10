@@ -164,7 +164,7 @@ export function AssetPolicyApprovalPanel({ propertyId, onApproved }: Props) {
           ))}
           <label className="flex items-start gap-2 text-sm md:col-span-2">
             <input type="checkbox" className="mt-1" checked={confirmed} onChange={(e) => { setConfirmed(e.target.checked); edited(); }} />
-            <span>I reviewed the property's current tax status, accounting policies, supporting evidence and useful lives. I am authorized to approve the stated capitalization treatment. No input tax credit split is required for this gross-capitalization method.</span>
+            <span>I reviewed the property&apos;s current tax status, accounting policies, supporting evidence and useful lives. I am authorized to approve the stated capitalization treatment. No input tax credit split is required for this gross-capitalization method.</span>
           </label>
           <div className="flex flex-wrap gap-3 border-t pt-4 md:col-span-2">
             <button type="submit" disabled={!confirmed || approving || uncertain || capitalizationStatus !== "APPROVED" || taxBasisStatus !== "GROSS_CAPITALIZATION_APPROVED"} className="rounded-lg bg-[#294638] px-5 py-3 text-sm font-semibold text-white disabled:opacity-40">{approving ? "Recording policy…" : "Approve accounting policy"}</button>
