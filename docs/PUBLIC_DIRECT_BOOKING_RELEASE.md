@@ -83,6 +83,29 @@ payment policy, hold expiry and verified gateway capture. A signing secret
 must never be exposed to browser code or logs. There is intentionally no
 public quote-issuance endpoint and no payment call yet.
 
+## Trusted tariff to short-lived quote pipeline — implemented, not deployed
+
+`PublicBookingRateEngine` calculates accommodation, extra-guest charges,
+explicit tax and the total exclusively from a trusted property/room/package
+tariff. It rejects cross-property or mismatched rates, expired date coverage,
+invalid occupancy and missing tax configuration. It currently supports only a
+single approved rate covering the **entire** stay; split-season date-dependent
+rates need a separately reviewed nightly tariff pipeline.
+
+`PublicBookingQuoteFactory` composes the server-calculated amount with the
+30% advance / 70% balance policy (or full payment) and a 10-minute signed
+quote. Tests prove near-term check-ins cannot select advance and property
+mismatches are rejected.
+
+**Important launch boundary:** This code does not yet have an approved
+persisted rate catalog or public quote-issuance route. The factory only
+provides integrity for values a trusted backend has already determined.
+There is still no room hold, payment or booking confirmation. Do not use
+static frontend pricing or customer-supplied unit prices to call the factory.
+Before real checkout, the signed quote must also bind a durable
+property/package/guest selection and tariff version so a verified payment can
+only confirm the exact selected stay.
+
 ## Remaining tasks for genuine instant booking
 
 1. **Authoritative server-side rates:** effective-date tariff and package
