@@ -9,7 +9,7 @@ on:
       - 'backend/src/test/java/com/homestay/pms_backend/service/GuestRefundEligibilityTest.java'
       - 'backend/src/main/java/com/homestay/pms_backend/service/GuestRefundReview.java'
       - 'backend/src/test/java/com/homestay/pms_backend/service/GuestRefundReviewTest.java'
-      - 'backend/src/main/java/com/homestay/pms_backend/security/authorization/StaffOperation.java'
+      - 'backend/src/main/java/com/homestay/pms_backend/service/GuestRefundRolePolicy.java'
       - '.github/workflows/refund-safety-unit.yml'
   workflow_dispatch:
 
