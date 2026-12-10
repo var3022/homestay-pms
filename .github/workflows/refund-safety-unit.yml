@@ -20,6 +20,8 @@ on:
       - 'backend/src/test/java/com/homestay/pms_backend/controller/GuestAdvanceRefundRequestControllerTest.java'
       - 'backend/src/main/java/com/homestay/pms_backend/controller/GuestAdvanceRefundReviewController.java'
       - 'backend/src/test/java/com/homestay/pms_backend/controller/GuestAdvanceRefundReviewControllerTest.java'
+      - 'backend/src/main/java/com/homestay/pms_backend/controller/GuestAdvanceRefundPayoutController.java'
+      - 'backend/src/test/java/com/homestay/pms_backend/controller/GuestAdvanceRefundPayoutControllerTest.java'
       - '.github/workflows/refund-safety-unit.yml'
   workflow_dispatch:
 
@@ -42,4 +44,4 @@ jobs:
           cache-dependency-path: backend/pom.xml
       - name: Compile and test refund bounds without production database
         working-directory: backend
-        run: mvn -B -ntp '-Dtest=GuestRefundEligibilityTest,GuestRefundReviewTest,GuestRefundReadControllerTest,GuestAdvanceRefundRequestControllerTest,GuestAdvanceRefundReviewControllerTest' test
+        run: mvn -B -ntp '-Dtest=GuestRefundEligibilityTest,GuestRefundReviewTest,GuestRefundReadControllerTest,GuestAdvanceRefundRequestControllerTest,GuestAdvanceRefundReviewControllerTest,GuestAdvanceRefundPayoutControllerTest' test

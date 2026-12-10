@@ -266,6 +266,34 @@ jobs:
             END IF;
           END $v47_guard$;
           SQL
+      - name: Verify V48 immutable payout and balanced journal guard
+        env:
+          PGUSER: postgres
+          PGPASSWORD: ci_postgres_only
+        run: |
+          psql -v ON_ERROR_STOP=1 <<'SQL'
+          DO $v48_guard$
+          BEGIN
+            IF to_regprocedure('public.fn_v48_record_verified_advance_refund(uuid,uuid,character varying,character varying,character varying,boolean,boolean,uuid)') IS NULL THEN
+              RAISE EXCEPTION 'V48 posting function missing';
+            END IF;
+            IF NOT has_function_privilege('pms_app',
+              'public.fn_v48_record_verified_advance_refund(uuid,uuid,character varying,character varying,character varying,boolean,boolean,uuid)','EXECUTE') THEN
+              RAISE EXCEPTION 'V48 posting function denied to application';
+            END IF;
+            IF has_table_privilege('pms_app','public.guest_advance_refund_disbursements','INSERT')
+              OR has_table_privilege('pms_app','public.guest_advance_refund_disbursements','UPDATE')
+              OR has_table_privilege('pms_app','public.guest_advance_refund_disbursements','DELETE')
+              OR has_function_privilege('pms_auth',
+                'public.fn_v48_record_verified_advance_refund(uuid,uuid,character varying,character varying,character varying,boolean,boolean,uuid)','EXECUTE') THEN
+              RAISE EXCEPTION 'Refund payout ledger privileges unsafe';
+            END IF;
+            IF NOT EXISTS(SELECT 1 FROM pg_trigger WHERE tgrelid='public.guest_advance_refund_disbursements'::regclass
+                           AND tgname='trg_v48_refund_disbursement_integrity' AND NOT tgisinternal) THEN
+              RAISE EXCEPTION 'V48 payout audit/integrity trigger missing';
+            END IF;
+          END $v48_guard$;
+          SQL
       - name: Apply restricted runtime grants
         env:
           PGUSER: postgres
