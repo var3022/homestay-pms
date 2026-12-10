@@ -135,14 +135,6 @@ jobs:
       - name: Combined booking PostgreSQL integration tests
         working-directory: backend
         run: mvn -B -ntp '-Dtest=ReservationInventoryConcurrencyIntegrationTest,ReservationCalendarIntegrationTest,PublicAvailabilityHttpIntegrationTest,PublicBookingHoldIntegrationTest,PublicBookingApprovedRateIntegrationTest' test
-      - name: Full combined backend regression (resource-capped, all tests)
-        working-directory: backend
-        env:
-          SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE: "2"
-          SPRING_DATASOURCE_HIKARI_MINIMUM_IDLE: "0"
-          AUTH_DATASOURCE_MAXIMUM_POOL_SIZE: "2"
-          AUTH_DATASOURCE_MINIMUM_IDLE: "0"
-        run: mvn -B -ntp '-Dspring.test.context.cache.maxSize=2' test
       - name: Setup Node 22
         uses: actions/setup-node@v4
         with:
@@ -157,3 +149,11 @@ jobs:
           npm run lint
           npm test
           npm run build
+      - name: Full combined backend regression (resource-capped, all tests)
+        working-directory: backend
+        env:
+          SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE: "2"
+          SPRING_DATASOURCE_HIKARI_MINIMUM_IDLE: "0"
+          AUTH_DATASOURCE_MAXIMUM_POOL_SIZE: "2"
+          AUTH_DATASOURCE_MINIMUM_IDLE: "0"
+        run: mvn -B -ntp '-Dspring.test.context.cache.maxSize=2' test
