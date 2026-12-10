@@ -154,6 +154,44 @@ jobs:
               END IF;
           END $refund_guard$;
           SQL
+      - name: Verify V44 refund review is immutable and privileged
+        env:
+          PGUSER: postgres
+          PGPASSWORD: ci_postgres_only
+        shell: bash
+        run: |
+          psql -v ON_ERROR_STOP=1 <<'SQL'
+          DO $refund_review_guard$
+          BEGIN
+              IF to_regclass('public.guest_refund_review_decisions') IS NULL THEN
+                  RAISE EXCEPTION 'Missing V44 refund review decisions';
+              END IF;
+              IF NOT EXISTS (
+                  SELECT 1 FROM pg_trigger
+                  WHERE tgrelid = 'public.guest_refund_review_decisions'::regclass
+                    AND tgname = 'trg_v44_validate_guest_refund_review'
+                    AND NOT tgisinternal
+              ) THEN
+                  RAISE EXCEPTION 'Missing V44 independent review trigger';
+              END IF;
+              IF has_table_privilege('pms_app', 'public.guest_refund_review_decisions', 'INSERT')
+                 OR has_table_privilege('pms_app', 'public.guest_refund_review_decisions', 'UPDATE')
+                 OR has_table_privilege('pms_app', 'public.guest_refund_review_decisions', 'DELETE')
+                 OR NOT has_table_privilege('pms_app', 'public.guest_refund_review_decisions', 'SELECT') THEN
+                  RAISE EXCEPTION 'Unsafe runtime refund review privileges';
+              END IF;
+              IF has_function_privilege('pms_app', 'public.fn_v44_validate_guest_refund_review()', 'EXECUTE') THEN
+                  RAISE EXCEPTION 'Refund review trigger function is executable by app';
+              END IF;
+              IF NOT EXISTS (
+                  SELECT 1 FROM pg_constraint
+                  WHERE conrelid = 'public.guest_refund_review_decisions'::regclass
+                    AND conname = 'uq_refund_review_request'
+              ) THEN
+                  RAISE EXCEPTION 'Duplicate refund reviews are not constrained';
+              END IF;
+          END $refund_review_guard$;
+          SQL
       - name: Apply restricted runtime grants
         env:
           PGUSER: postgres
