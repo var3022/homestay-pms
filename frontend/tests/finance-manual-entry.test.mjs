@@ -8,6 +8,8 @@ import { GET as getVendors, POST as postVendor } from "../src/app/api/properties
 import { GET as getExpenses, POST as postExpense } from "../src/app/api/properties/[propertyId]/expenses/route.ts";
 import { GET as getPolicies, POST as postPolicy } from "../src/app/api/properties/[propertyId]/asset-policies/route.ts";
 import { GET as getAssets, POST as postAsset } from "../src/app/api/properties/[propertyId]/fixed-assets/route.ts";
+import { GET as getBillPayments, POST as postBillPayment } from "../src/app/api/properties/[propertyId]/expenses/[expenseId]/payments/route.ts";
+import { GET as getBillSummary } from "../src/app/api/properties/[propertyId]/expenses/[expenseId]/payment-summary/route.ts";
 import { encryptSession } from "../src/lib/auth/session.ts";
 import { getSessionCookieName } from "../src/lib/auth/cookies.ts";
 
@@ -186,5 +188,67 @@ describe("Finance manual entry proxy isolation and idempotency", () => {
       assert.equal(response.status, 200);
       assert.equal(lastUrl, `/api/v1/properties/${PROP}/${resource}`);
     }
+  });
+
+  it("supplier payment routes reject invalid expense IDs, query overrides and missing keys", async () => {
+    const ck = await cookie();
+    const expenseId = "33333333-3333-4333-8333-333333333333";
+    const contextBill = (id = expenseId, prop = PROP) => ({
+      params: Promise.resolve({ propertyId: prop, expenseId: id }),
+    });
+    const base = `${ROOT}/expenses/${expenseId}`;
+    assert.equal((await getBillSummary(new Request(base + "/payment-summary", { headers: { cookie: ck } }), contextBill("not-a-uuid"))).status, 400);
+    assert.equal((await getBillPayments(new Request(base + "/payments", { headers: { cookie: ck } }), contextBill(expenseId, "not-a-uuid"))).status, 400);
+    assert.equal((await getBillSummary(new Request(base + "/payment-summary?propertyId=" + OTHER, { headers: { cookie: ck } }), contextBill())).status, 400);
+    assert.equal((await postBillPayment(new Request(base + "/payments", {
+      method: "POST", headers: { cookie: ck, origin: "http://localhost:3000" }, body: "{}",
+    }), contextBill())).status, 400);
+    assert.equal((await postBillPayment(new Request(base + "/payments?expenseId=" + OTHER, {
+      method: "POST", headers: { cookie: ck, origin: "http://localhost:3000", "Idempotency-Key": "supplier-key-12345678" }, body: "{}",
+    }), contextBill())).status, 400);
+  });
+
+  it("supplier payments require staff session and same-origin posting; preserve backend denials", async () => {
+    const ck = await cookie();
+    const expenseId = "33333333-3333-4333-8333-333333333333";
+    const contextBill = { params: Promise.resolve({ propertyId: PROP, expenseId }) };
+    const url = `${ROOT}/expenses/${expenseId}/payments`;
+    assert.equal((await getBillPayments(new Request(url), contextBill)).status, 401);
+    assert.equal((await postBillPayment(new Request(url, {
+      method: "POST", headers: { cookie: ck, origin: "https://hostile.example", "Idempotency-Key": "supplier-key-12345678" }, body: "{}",
+    }), contextBill)).status, 403);
+    responseStatus = 403;
+    const denied = await postBillPayment(new Request(url, {
+      method: "POST", headers: { cookie: ck, origin: "http://localhost:3000",
+        "Content-Type": "application/json", "Idempotency-Key": "supplier-key-12345678" },
+      body: JSON.stringify({ paymentMethod: "BANK_PAYMENT", amount: "100.00" }),
+    }), contextBill);
+    assert.equal(denied.status, 403);
+    assert.equal(lastUrl, `/api/v1/properties/${PROP}/expenses/${expenseId}/payments`);
+    assert.equal(lastKey, "supplier-key-12345678");
+    assert.equal(lastAuth, "Bearer staff-token");
+    responseStatus = 201;
+  });
+
+  it("supplier bill GET summary and verified payment route stay scoped to the selected bill", async () => {
+    const ck = await cookie();
+    const expenseId = "33333333-3333-4333-8333-333333333333";
+    const contextBill = { params: Promise.resolve({ propertyId: PROP, expenseId }) };
+    responseStatus = 200;
+    const summary = await getBillSummary(new Request(`${ROOT}/expenses/${expenseId}/payment-summary`, { headers: { cookie: ck } }), contextBill);
+    assert.equal(summary.status, 200);
+    assert.equal(lastUrl, `/api/v1/properties/${PROP}/expenses/${expenseId}/payment-summary`);
+    responseStatus = 201;
+    const body = { paymentMethod: "BANK_PAYMENT", amount: "100.00", currency: "INR", bankDebitVerified: true };
+    const payment = await postBillPayment(new Request(`${ROOT}/expenses/${expenseId}/payments`, {
+      method: "POST",
+      headers: { cookie: ck, origin: "http://localhost:3000",
+        "Content-Type": "application/json", "Idempotency-Key": "supplier-key-12345678" },
+      body: JSON.stringify(body),
+    }), contextBill);
+    assert.equal(payment.status, 201);
+    assert.equal(lastUrl, `/api/v1/properties/${PROP}/expenses/${expenseId}/payments`);
+    assert.equal(lastKey, "supplier-key-12345678");
+    assert.deepEqual(JSON.parse(lastBody), body);
   });
 });
