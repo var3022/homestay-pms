@@ -136,6 +136,45 @@ describe("Finance manual entry proxy isolation and idempotency", () => {
     assert.equal(posting.status, 400);
   });
 
+  it("asset policy approval and acquisition forward stable idempotency, never another property", async () => {
+    const ck = await cookie();
+    responseStatus = 201;
+    for (const [resource, handler] of [
+      ["asset-policies", postPolicy],
+      ["fixed-assets", postAsset],
+    ]) {
+      const req = new Request(`${ROOT}/${resource}`, {
+        method: "POST",
+        headers: {
+          cookie: ck, origin: "http://localhost:3000",
+          "Content-Type": "application/json",
+          "Idempotency-Key": "asset-intent-unique-987654",
+        },
+        body: JSON.stringify({ acquisitionCost: "25000.00", evidenceReference: "invoice-fixture" }),
+      });
+      const resp = await handler(req, context());
+      assert.equal(resp.status, 201);
+      assert.equal(lastUrl, `/api/v1/properties/${PROP}/${resource}`);
+      assert.equal(lastAuth, "Bearer staff-token");
+      assert.equal(lastKey, "asset-intent-unique-987654");
+      assert.equal(JSON.parse(lastBody).evidenceReference, "invoice-fixture");
+    }
+  });
+
+  it("backend denies asset policy approval and creation without bypass or fallback", async () => {
+    const ck = await cookie();
+    responseStatus = 403;
+    for (const [resource, handler] of [
+      ["asset-policies", postPolicy],
+      ["fixed-assets", postAsset],
+    ]) {
+      const response = await handler(request(resource, "POST", ck), context());
+      assert.equal(response.status, 403);
+      assert.equal(lastUrl, `/api/v1/properties/${PROP}/${resource}`);
+    }
+    responseStatus = 201;
+  });
+
   it("GET endpoints always scope requests to the explicit property", async () => {
     const ck = await cookie();
     responseStatus = 200;
