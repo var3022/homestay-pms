@@ -319,7 +319,7 @@ public class FinanceBankStatementImportServiceImpl implements FinanceBankStateme
         FinanceBankStatementImport sealed = importRepository.saveAndFlush(batch);
 
         // Step J: Append V7 financial audit event
-        appendAuditEvent(sealed, totalCredits, totalDebits, actor);
+        appendAuditEvent(sealed, actor);
 
         return toResponse(sealed, warnings, false);
     }
@@ -450,38 +450,19 @@ public class FinanceBankStatementImportServiceImpl implements FinanceBankStateme
         return warnings;
     }
 
-    private void appendAuditEvent(
-            FinanceBankStatementImport batch,
-            BigDecimal totalCredits,
-            BigDecimal totalDebits,
-            String actor
-    ) {
-        String payload = String.format(
-                Locale.ROOT,
-                "{\"bankAccountId\":\"%s\",\"importBatchId\":\"%s\",\"importSource\":\"%s\",\"statementFrom\":\"%s\",\"statementTo\":\"%s\",\"currency\":\"%s\",\"openingBalance\":\"%s\",\"closingBalance\":\"%s\",\"totalCredits\":\"%s\",\"totalDebits\":\"%s\",\"lineCount\":%d}",
-                batch.getBankAccountId(),
+    /**
+     * Preserve append-only audit integrity: pms_app cannot INSERT directly into
+     * finance_audit_events. V31 validates the sealed batch and actor under a
+     * narrow SECURITY DEFINER function, in the existing import transaction.
+     */
+    private void appendAuditEvent(FinanceBankStatementImport batch, String actor) {
+        jdbcTemplate.getJdbcTemplate().queryForObject(
+                "SELECT fn_record_sealed_statement_import_audit(?::UUID, ?::UUID, ?)",
+                Object.class,
+                batch.getPropertyId(),
                 batch.getId(),
-                batch.getImportSource(),
-                batch.getStatementFrom(),
-                batch.getStatementTo(),
-                batch.getCurrency(),
-                batch.getOpeningBalance().toPlainString(),
-                batch.getClosingBalance().toPlainString(),
-                totalCredits.toPlainString(),
-                totalDebits.toPlainString(),
-                batch.getLineCount()
+                actor
         );
-        String sql = """
-                INSERT INTO finance_audit_events
-                    (property_id, event_type, aggregate_type, aggregate_id, payload, performed_by)
-                VALUES
-                    (:propertyId, 'BANK_STATEMENT_IMPORT_SEALED', 'BANK_STATEMENT_IMPORT', :aggregateId, CAST(:payload AS jsonb), :performedBy)
-                """;
-        jdbcTemplate.update(sql, new MapSqlParameterSource()
-                .addValue("propertyId", batch.getPropertyId())
-                .addValue("aggregateId", batch.getId())
-                .addValue("payload", payload)
-                .addValue("performedBy", actor));
     }
 
     private String computeRequestFingerprint(
