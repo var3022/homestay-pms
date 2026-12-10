@@ -17,6 +17,7 @@ import com.homestay.pms_backend.repository.RoomRepository;
 import com.homestay.pms_backend.repository.RoomTypeRepository;
 import com.homestay.pms_backend.service.ReservationPricingService;
 import com.homestay.pms_backend.service.ReservationRoomService;
+import com.homestay.pms_backend.service.RoomInventoryCalculator;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -118,21 +119,15 @@ public class ReservationRoomServiceImpl implements ReservationRoomService {
                 request.getRoomTypeId(),
                 RoomStatus.OUT_OF_SERVICE);
 
-        Long reservedQuantityByOthers = reservationRoomRepository
-                .sumReservedQuantityForOverlappingDatesExcludingReservation(
+        long alreadyReservedByOthers = RoomInventoryCalculator.maxOverlappingUnits(
+                reservationRoomRepository.findActiveDemandIntervalsExcludingReservation(
                         reservation.getPropertyId(),
                         request.getRoomTypeId(),
-                        reservation.getCheckInDate(),
-                        reservation.getCheckOutDate(),
-                        List.of(
-                                ReservationStatus.PENDING,
-                                ReservationStatus.CONFIRMED,
-                                ReservationStatus.CHECKED_IN
-                        ),
-                        reservation.getId()
-                );
-
-        long alreadyReservedByOthers = reservedQuantityByOthers == null ? 0L : reservedQuantityByOthers;
+                        List.of(ReservationStatus.PENDING, ReservationStatus.CONFIRMED,
+                                ReservationStatus.CHECKED_IN),
+                        reservation.getId()),
+                reservation.getCheckInDate(),
+                reservation.getCheckOutDate());
         long availableExcludingThis = totalRooms - alreadyReservedByOthers;
         int totalRequiredQuantity = existingActiveQuantity + request.getQuantity();
 
