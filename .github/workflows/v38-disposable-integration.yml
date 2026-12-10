@@ -213,12 +213,12 @@ jobs:
 
           print(f"Surefire reports: {len(reports)}; totals: {totals}")
           summary = (
-              "### Full backend regression evidence\\n"
-              f"- Reports: {len(reports)}\\n"
-              f"- Tests: {totals['tests']}\\n"
-              f"- Failures: {totals['failures']}\\n"
-              f"- Errors: {totals['errors']}\\n"
-              f"- Skipped: {totals['skipped']}\\n"
+              "### Full backend regression evidence\n"
+              f"- Reports: {len(reports)}\n"
+              f"- Tests: {totals['tests']}\n"
+              f"- Failures: {totals['failures']}\n"
+              f"- Errors: {totals['errors']}\n"
+              f"- Skipped: {totals['skipped']}\n"
           )
           with open(__import__("os").environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as out:
               out.write(summary)
