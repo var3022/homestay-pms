@@ -88,4 +88,4 @@ jobs:
           psql -v ON_ERROR_STOP=1 -f scripts/post_v10_grants.sql >/dev/null
       - name: Run isolated reservation inventory concurrency and calendar integration tests
         working-directory: backend
-        run: mvn -B -ntp '-Dtest=ReservationInventoryConcurrencyIntegrationTest,ReservationCalendarIntegrationTest,PublicAvailabilityHttpIntegrationTest' test
+        run: mvn -B -ntp '-Dtest=ReservationInventoryConcurrencyIntegrationTest,ReservationCalendarIntegrationTest,PublicAvailabilityHttpIntegrationTest,PublicBookingHoldIntegrationTest' test
