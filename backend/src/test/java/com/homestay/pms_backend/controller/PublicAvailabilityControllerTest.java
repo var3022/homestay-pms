@@ -75,7 +75,7 @@ class PublicAvailabilityControllerTest {
         when(reservations.findActiveDemandIntervals(eq(propertyId), eq(typeId), anyList()))
                 .thenReturn(List.<Object[]>of(new Object[]{start, end, 1L}));
         var controller = new PublicAvailabilityController(
-                properties, types, rooms, reservations, "LV_TEST");
+                properties, types, rooms, reservations, "LV_TEST", 40);
 
         var response = controller.getAvailability(start, end);
         assertThat(response.getStatusCode().value()).isEqualTo(200);
@@ -93,7 +93,7 @@ class PublicAvailabilityControllerTest {
     void missingConfiguredPropertyDoesNotReturnAnyInventory() {
         var controller = new PublicAvailabilityController(
                 mock(PropertyRepository.class), mock(RoomTypeRepository.class),
-                mock(RoomRepository.class), mock(ReservationRoomRepository.class), "");
+                mock(RoomRepository.class), mock(ReservationRoomRepository.class), "", 40);
         LocalDate start = LocalDate.now(ZoneId.of("Asia/Kolkata")).plusDays(1);
         assertThat(controller.getAvailability(start, start.plusDays(2)).getStatusCode().value())
                 .isEqualTo(503);
@@ -104,7 +104,7 @@ class PublicAvailabilityControllerTest {
         PropertyRepository properties = mock(PropertyRepository.class);
         var controller = new PublicAvailabilityController(
                 properties, mock(RoomTypeRepository.class),
-                mock(RoomRepository.class), mock(ReservationRoomRepository.class), "LV_TEST");
+                mock(RoomRepository.class), mock(ReservationRoomRepository.class), "LV_TEST", 40);
         LocalDate start = LocalDate.now(ZoneId.of("Asia/Kolkata"));
         org.assertj.core.api.Assertions.assertThatThrownBy(
                 () -> controller.getAvailability(start, start))

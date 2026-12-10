@@ -10,6 +10,7 @@ import com.homestay.pms_backend.repository.ReservationRoomRepository;
 import com.homestay.pms_backend.repository.RoomRepository;
 import com.homestay.pms_backend.repository.RoomTypeRepository;
 import com.homestay.pms_backend.service.RoomInventoryCalculator;
+import com.homestay.pms_backend.service.PublicBookingPaymentPolicy;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.format.annotation.DateTimeFormat;
@@ -50,24 +51,28 @@ public class PublicAvailabilityController {
     private final RoomRepository rooms;
     private final ReservationRoomRepository reservedRooms;
     private final String propertyCode;
+    private final int advancePercent;
 
     public PublicAvailabilityController(
             PropertyRepository properties,
             RoomTypeRepository roomTypes,
             RoomRepository rooms,
             ReservationRoomRepository reservedRooms,
-            @Value("${public.booking.property-code:}") String propertyCode) {
+            @Value("${public.booking.property-code:}") String propertyCode,
+            @Value("${public.booking.advance-percent:0}") int advancePercent) {
         this.properties = properties;
         this.roomTypes = roomTypes;
         this.rooms = rooms;
         this.reservedRooms = reservedRooms;
         this.propertyCode = propertyCode.trim();
+        this.advancePercent = advancePercent;
     }
 
     public record RoomAvailability(String code, String name, int baseGuests,
                                    int maxGuests, long availableUnits) {}
     public record AvailabilityResponse(LocalDate checkIn, LocalDate checkOut,
                                        boolean instantBookingEnabled,
+                                       PublicBookingPaymentPolicy.Terms paymentTerms,
                                        List<RoomAvailability> rooms) {}
 
     @GetMapping
@@ -107,7 +112,8 @@ public class PublicAvailabilityController {
         }
         result.sort((a,b) -> a.name().compareToIgnoreCase(b.name()));
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())
-                .body(new AvailabilityResponse(checkIn, checkOut, false, result));
+                .body(new AvailabilityResponse(checkIn, checkOut, false,
+                        PublicBookingPaymentPolicy.forCheckIn(today, checkIn, advancePercent), result));
     }
 
     static long maxOverlappingUnits(

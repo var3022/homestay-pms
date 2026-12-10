@@ -35,6 +35,7 @@ import static org.hamcrest.Matchers.is;
 @TestPropertySource(properties = {
         "public.booking.availability-enabled=true",
         "public.booking.property-code=LV_CI_PUBLIC",
+        "public.booking.advance-percent=40",
         "auth.jwt.enforcement.enabled=true",
         "TEST_AUTH_JWT_ENFORCEMENT_ENABLED=true"
 })
@@ -107,6 +108,7 @@ class PublicAvailabilityHttpIntegrationTest {
                 .andExpect(jsonPath("$.rooms[0].code", is("STANDARD")))
                 .andExpect(jsonPath("$.rooms[0].availableUnits", is(1)))
                 .andExpect(jsonPath("$.instantBookingEnabled", is(false)))
+                .andExpect(jsonPath("$.paymentTerms.paymentRequiredForConfirmation", is(true)))
                 .andExpect(jsonPath("$", not(hasKey("propertyId"))))
                 .andExpect(jsonPath("$", not(hasKey("reservations"))));
 
