@@ -304,10 +304,23 @@ class FixedAssetDepreciationIntegrationTest {
                 "UPDATE property_financial_settings SET books_locked_until_date = NULL WHERE property_id = ?",
                 propertyB.getId()
         );
-        createAdminJdbcTemplate().update(
-                "UPDATE finance_accounting_periods SET status = 'CLOSED', closed_at = CURRENT_TIMESTAMP, closed_by = 'admin' WHERE property_id = ?",
-                propertyB.getId()
+        // Close periods in chronological order: the database intentionally rejects
+        // bulk closing when an earlier accounting period is still OPEN.
+        // Include the month under test so its depreciation posting is blocked.
+        JdbcTemplate admin = createAdminJdbcTemplate();
+        List<UUID> periodIds = admin.queryForList(
+                "SELECT id FROM finance_accounting_periods WHERE property_id = ? AND status = 'OPEN' "
+                        + "AND start_date <= ? ORDER BY start_date ASC",
+                UUID.class, propertyB.getId(), Date.valueOf(m3.plusMonths(1))
         );
+        assertThat(periodIds).isNotEmpty();
+        for (UUID periodId : periodIds) {
+            assertThat(admin.update(
+                    "UPDATE finance_accounting_periods SET status = 'CLOSED', "
+                            + "closed_at = CURRENT_TIMESTAMP, closed_by = 'admin' WHERE id = ?",
+                    periodId
+            )).isEqualTo(1);
+        }
         assertThatThrownBy(() -> depreciationService.postMonthlyDepreciation(
                 propertyB.getId(), assetB.getId(), "KEY-CLOSED", deprReq(m3.plusMonths(1))))
                 .isInstanceOf(BusinessValidationException.class)
