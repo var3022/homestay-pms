@@ -80,7 +80,15 @@ class PublicBookingApprovedRateIntegrationTest {
     @AfterEach
     void cleanup() {
         if (property != null) {
-            admin.update("DELETE FROM public_booking_nightly_tariffs WHERE property_id = ?", property);
+            // The production trigger rightly forbids editing/deleting approved
+            // tariffs. The isolated test owner temporarily disables it only
+            // while deleting its own synthetic fixture rows; always restore it.
+            admin.execute("ALTER TABLE public_booking_nightly_tariffs DISABLE TRIGGER trg_approved_booking_tariff_guard");
+            try {
+                admin.update("DELETE FROM public_booking_nightly_tariffs WHERE property_id = ?", property);
+            } finally {
+                admin.execute("ALTER TABLE public_booking_nightly_tariffs ENABLE TRIGGER trg_approved_booking_tariff_guard");
+            }
             types.deleteAll(types.findByPropertyId(property));
             properties.deleteById(property);
         }
