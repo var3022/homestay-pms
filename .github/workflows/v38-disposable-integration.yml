@@ -185,6 +185,55 @@ jobs:
           AUTH_DATASOURCE_MINIMUM_IDLE: "0"
         run: mvn -B -ntp '-Dspring.test.context.cache.maxSize=2' test
 
+      - name: Enforce full regression evidence threshold
+        if: success()
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import sys
+          import xml.etree.ElementTree as ET
+
+          reports = sorted(Path("backend/target/surefire-reports").glob("TEST-*.xml"))
+          if not reports:
+              print("::error::No Surefire XML reports found.")
+              sys.exit(1)
+
+          totals = {"tests": 0, "failures": 0, "errors": 0, "skipped": 0}
+          for path in reports:
+              try:
+                  root = ET.parse(path).getroot()
+                  if root.tag != "testsuite":
+                      raise ValueError("Expected a testsuite root")
+                  for key in totals:
+                      totals[key] += int(root.attrib.get(key, "0"))
+              except (ET.ParseError, ValueError) as exc:
+                  print(f"::error file={path}::Invalid Surefire XML: {exc}")
+                  sys.exit(1)
+
+          print(f"Surefire reports: {len(reports)}; totals: {totals}")
+          summary = (
+              "### Full backend regression evidence\\n"
+              f"- Reports: {len(reports)}\\n"
+              f"- Tests: {totals['tests']}\\n"
+              f"- Failures: {totals['failures']}\\n"
+              f"- Errors: {totals['errors']}\\n"
+              f"- Skipped: {totals['skipped']}\\n"
+          )
+          with open(__import__("os").environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as out:
+              out.write(summary)
+
+          # The previous validated full-regression checkpoint ran 1,324 tests
+          # with one intentionally skipped. Fail closed on unexpectedly
+          # reduced coverage, even when Maven exits with status zero.
+          if (totals["tests"] < 1000
+                  or totals["failures"] != 0
+                  or totals["errors"] != 0
+                  or totals["skipped"] > 1):
+              print("::error::Full regression evidence does not meet launch-gate threshold.")
+              sys.exit(1)
+          PY
+
       - name: Preserve backend and frontend CI evidence
         if: always()
         uses: actions/upload-artifact@v4
