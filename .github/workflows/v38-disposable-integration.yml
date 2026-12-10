@@ -1,4 +1,8 @@
 name: V38 Disposable Combined Integration
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 on:
   push:
     branches:
