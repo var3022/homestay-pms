@@ -240,6 +240,28 @@ jobs:
             END IF;
           END $v46_guard$;
           SQL
+      - name: Verify V47 deposit application reservation guard
+        env:
+          PGUSER: postgres
+          PGPASSWORD: ci_postgres_only
+        run: |
+          psql -v ON_ERROR_STOP=1 <<'SQL'
+          DO $v47_guard$
+          BEGIN
+            IF NOT EXISTS (
+              SELECT 1 FROM pg_trigger
+              WHERE tgrelid = 'public.guest_deposit_applications'::regclass
+                AND tgname = 'trg_v47_preserve_refund_liability'
+                AND NOT tgisinternal
+            ) THEN
+              RAISE EXCEPTION 'V47 refund reservation guard is not installed';
+            END IF;
+            IF has_function_privilege('pms_app',
+                 'public.fn_v47_prevent_deposit_application_over_refund_reservation()', 'EXECUTE') THEN
+              RAISE EXCEPTION 'Application should not invoke V47 trigger directly';
+            END IF;
+          END $v47_guard$;
+          SQL
       - name: Apply restricted runtime grants
         env:
           PGUSER: postgres
