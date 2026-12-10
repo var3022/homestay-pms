@@ -191,12 +191,7 @@ public class FixedAssetDepreciationServiceImpl implements FixedAssetDepreciation
 
         PropertyDepreciationPolicy saved = policyRepository.saveAndFlush(policy);
 
-        String auditPayload = String.format(
-                "{\"policyVersion\":%d,\"status\":\"%s\",\"partialMonthConvention\":\"%s\",\"idleAssetTreatment\":\"%s\",\"effectiveDate\":\"%s\",\"supportingPolicyReference\":\"%s\"}",
-                saved.getPolicyVersion(), saved.getStatus(), saved.getPartialMonthConvention(),
-                saved.getIdleAssetTreatment(), saved.getEffectiveDate(), escapeJson(policyRef)
-        );
-        insertFinanceAuditEvent(property.getId(), "DEPRECIATION_POLICY_APPROVED", "PROPERTY_DEPRECIATION_POLICY", saved.getId(), auditPayload, actor);
+        // V41 AFTER INSERT trigger writes the immutable database-derived audit record.
 
         if (idempotencyService != null && claimOutcome instanceof ClaimOutcome.Claimed claimed) {
             idempotencyService.completeClaim(claimed.claimId(), saved.getId(), 201);
@@ -522,11 +517,7 @@ public class FixedAssetDepreciationServiceImpl implements FixedAssetDepreciation
             throw dive;
         }
 
-        String auditPayload = String.format(
-                "{\"assetCode\":\"%s\",\"depreciationMonth\":\"%s\",\"depreciationAmount\":%s,\"cumulativeDepreciation\":%s,\"remainingNetBookValue\":%s,\"journalEntryNumber\":\"%s\"}",
-                asset.getAssetCode(), depreciationMonth, depreciationAmount, newCumulative, newNbv, journalEntryNumber
-        );
-        insertFinanceAuditEvent(property.getId(), "FIXED_ASSET_DEPRECIATION_POSTED", "FIXED_ASSET_DEPRECIATION", saved.getId(), auditPayload, actor);
+        // V41 AFTER INSERT trigger writes the immutable database-derived audit record.
 
         if (idempotencyService != null && claimOutcome instanceof ClaimOutcome.Claimed claimed) {
             idempotencyService.completeClaim(claimed.claimId(), saved.getId(), 201);
@@ -655,23 +646,6 @@ public class FixedAssetDepreciationServiceImpl implements FixedAssetDepreciation
             String msg = dae.getMostSpecificCause() != null ? dae.getMostSpecificCause().getMessage() : dae.getMessage();
             throw new BusinessValidationException("Journal posting failed: " + msg);
         }
-    }
-
-    private void insertFinanceAuditEvent(
-            UUID propertyId,
-            String eventType,
-            String aggregateType,
-            UUID aggregateId,
-            String payloadJson,
-            String performedBy
-    ) {
-        jdbcTemplate.update("""
-                INSERT INTO finance_audit_events (
-                    property_id, event_type, aggregate_type, aggregate_id, payload, performed_by
-                ) VALUES (?, ?, ?, ?, ?::jsonb, ?)
-                """,
-                propertyId, eventType, aggregateType, aggregateId, payloadJson, performedBy
-        );
     }
 
     private String validateIdempotencyKey(String idempotencyKey) {
