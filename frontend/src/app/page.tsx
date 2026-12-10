@@ -42,11 +42,11 @@ export default function Home() {
       </div>
 
       <header className="site-header">
-        <Link href="/" className="brand" aria-label="Homestay home">
-          <span className="brand-mark">H.</span>
+        <Link href="/" className="brand" aria-label="La Vivante Homestay home">
+          <span className="brand-mark">LV</span>
           <span className="brand-copy">
-            <strong>YOUR HOMESTAY</strong>
-            <small>A MORE PERSONAL STAY</small>
+            <strong>LA VIVANTE HOMESTAY</strong>
+            <small>STAY. RELAX. EXPERIENCE.</small>
           </span>
         </Link>
 
@@ -153,7 +153,7 @@ export default function Home() {
         </div>
         <div className="intro-stamp" aria-hidden="true">
           <span>STAY AWHILE</span>
-          <strong>H.</strong>
+          <strong>LV</strong>
           <span>FEEL AT HOME</span>
         </div>
       </section>
@@ -242,7 +242,7 @@ export default function Home() {
       </section>
 
       <footer className="site-footer">
-        <Link href="/" className="footer-brand">H. <span>YOUR HOMESTAY</span></Link>
+        <Link href="/" className="footer-brand">LV <span>LA VIVANTE HOMESTAY</span></Link>
         <p>A more personal kind of stay.</p>
         <div className="footer-links">
           <a href="#stay">Rooms</a>
