@@ -95,7 +95,8 @@ public class PublicBookingApprovedQuoteService {
         var payment = PublicBookingPaymentAmounts.calculate(
                 price.total(), terms, selection);
 
-        Instant expiry = clock.instant().plusSeconds(TTL_SECONDS);
+        Instant expiry = clock.instant().plusSeconds(TTL_SECONDS)
+                .truncatedTo(java.time.temporal.ChronoUnit.SECONDS);
         var quote = new PublicBookingQuoteSigner.Quote(
                 UUID.randomUUID(), trustedPropertyId, trustedRoomTypeId,
                 checkIn, checkOut, quantity, guests, packageCode, selection,
