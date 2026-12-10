@@ -114,16 +114,12 @@ jobs:
           ALTER SCHEMA public OWNER TO pms_admin;
           GRANT USAGE ON SCHEMA public TO pms_app, pms_auth, pms_finance_admin, pms_recon;
           SQL
-      - name: Apply complete V1-V37 SQL to disposable database
+          psql -v ON_ERROR_STOP=1 -c 'CREATE DATABASE v8_clean_validation_db OWNER pms_admin;'
+      - name: Migrate complete V1-V37 schema with Flyway on disposable database
+        working-directory: backend
         env:
-          PGUSER: pms_admin
-          PGPASSWORD: ci_admin_only
-        run: |
-          set -euo pipefail
-          while IFS= read -r migration; do
-            echo "Applying $(basename "$migration")"
-            psql -v ON_ERROR_STOP=1 -1 -f "$migration" >/dev/null
-          done < <(find backend/src/main/resources/db/migration -maxdepth 1 -name 'V*__*.sql' | sort -V)
+          CI_V38_DB_BOOTSTRAP: "true"
+        run: mvn -B -ntp '-Dtest=CiV38FlywayBootstrapTest' test
       - name: Apply restricted runtime grants
         env:
           PGUSER: postgres
