@@ -106,6 +106,40 @@ The LVQ2 signed quote now binds package code and guest count as well as the
 property, room type and dates. Before real checkout, persist a durable tariff
 version and selected quote record so payment can only confirm the exact stay.
 
+## V34 internal room holds — developed, disabled by default
+
+`V34__create_public_booking_holds.sql` creates an audited-by-transaction
+temporary inventory state (ACTIVE, CONSUMED, RELEASED or EXPIRED), uniquely
+keyed to the signed quote ID within one property. The table stores no
+guest identity or payment card details. `pms_app` may SELECT/INSERT/UPDATE
+but not DELETE, and the public has no table permissions.
+
+`PublicBookingHoldService` is **internal only** and starts only when
+`PUBLIC_BOOKING_HOLDS_ENABLED=true`, with an independently provisioned
+`PUBLIC_BOOKING_QUOTE_SIGNING_SECRET` of at least 32 bytes. There is **no
+public endpoint** for creating or releasing a hold. The same room-type
+pessimistic lock is used by holds and staff reservations, and active unexpired
+holds are counted in public inventory searches, reservation create/update,
+room additions, and staff room deactivation/out-of-service capacity checks.
+Expired holds automatically cease to count, even before cleanup.
+
+Synthetic PostgreSQL tests verify last-room hold contention, same-quote
+idempotency, release, public inventory updates and capacity reduction.
+
+**V34 merge ordering:** the finance branch contains V30-V33 but the booking
+branch is intentionally separate. Merge validated finance migrations V30-V33
+before V34, and inspect Flyway history in the target environment. Booking CI
+pulls V30-V33 from the dedicated finance branch into its disposable database
+to test combined migration compatibility, without merging branches or touching
+shared data. Never run V34 on live DB before this order is verified.
+
+**Not yet a confirmed booking:** a hold is not a reservation and no charge
+is attempted. Final checkout must atomically convert exactly one active,
+unexpired hold to a pending reservation in the same inventory-lock
+transaction, verify a provider payment and then confirm. If payment fails
+or the hold expires, clear or expire the hold without falsely recognizing
+revenue. A real customer cannot activate this flow yet.
+
 ## Remaining tasks for genuine instant booking
 
 1. **Authoritative server-side rates:** effective-date tariff and package
