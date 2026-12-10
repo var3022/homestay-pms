@@ -1,0 +1,131 @@
+package com.homestay.pms_backend.service;
+
+import com.homestay.pms_backend.entity.Property;
+import com.homestay.pms_backend.entity.RoomType;
+import com.homestay.pms_backend.enums.RoomTypeCategory;
+import com.homestay.pms_backend.repository.PropertyRepository;
+import com.homestay.pms_backend.repository.RoomTypeRepository;
+import com.homestay.pms_backend.test.IsolatedDatabaseTest;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.core.env.Environment;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.UUID;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+@IsolatedDatabaseTest
+class PublicBookingApprovedRateIntegrationTest {
+    @Autowired private PublicBookingApprovedRateService rates;
+    @Autowired private PropertyRepository properties;
+    @Autowired private RoomTypeRepository types;
+    @Autowired private Environment env;
+    @Autowired private JdbcTemplate appJdbc;
+
+    private JdbcTemplate admin;
+    private UUID property;
+    private UUID roomType;
+
+    @BeforeEach
+    void setup() {
+        DriverManagerDataSource datasource = new DriverManagerDataSource();
+        datasource.setDriverClassName("org.postgresql.Driver");
+        datasource.setUrl(env.getRequiredProperty("TEST_FLYWAY_URL"));
+        datasource.setUsername("pms_admin");
+        datasource.setPassword(env.getRequiredProperty("TEST_FLYWAY_PASSWORD"));
+        admin = new JdbcTemplate(datasource);
+
+        Property p = new Property();
+        p.setCode("RATE_" + UUID.randomUUID().toString().substring(0, 8));
+        p.setName("Disposable Approved Tariff Property");
+        p.setAddressLine1("1 Test Street");
+        p.setCity("Ooty");
+        p.setState("Tamil Nadu");
+        p.setCountry("India");
+        p.setTimezone("Asia/Kolkata");
+        p.setActive(true);
+        property = properties.saveAndFlush(p).getId();
+
+        RoomType type = new RoomType();
+        type.setPropertyId(property);
+        type.setCode("RATE_TEST");
+        type.setName("Rate Test Room");
+        type.setCategory(RoomTypeCategory.PRIVATE_ROOM);
+        type.setBaseOccupancy(2);
+        type.setMaxOccupancy(3);
+        type.setActive(true);
+        roomType = types.saveAndFlush(type).getId();
+    }
+
+    private void approveNight(LocalDate night, String nightlyRate, String taxRate) {
+        admin.update("""
+            INSERT INTO public_booking_nightly_tariffs
+            (property_id, room_type_id, package_code, stay_night,
+             nightly_base_rate, extra_guest_nightly_rate, base_guests,
+             max_guests, tax_percent, status, approved_by, approved_at,
+             approval_reference)
+            VALUES (?, ?, 'ROOM_ONLY', ?, ?, 200.00, 2, 3, ?,
+                    'APPROVED', 'synthetic-approver', NOW(), 'CI-APPROVAL')
+            """, property, roomType, night, new BigDecimal(nightlyRate),
+                new BigDecimal(taxRate));
+    }
+
+    @AfterEach
+    void cleanup() {
+        if (property != null) {
+            admin.update("DELETE FROM public_booking_nightly_tariffs WHERE property_id = ?", property);
+            types.deleteAll(types.findByPropertyId(property));
+            properties.deleteById(property);
+        }
+    }
+
+    @Test
+    void mixedNightlyRatesAndTaxAreCalculatedServerSide() {
+        LocalDate a = LocalDate.of(2027,1,3);
+        approveNight(a, "1000.00", "5.000");
+        approveNight(a.plusDays(1), "1500.00", "0.000");
+
+        var result = rates.priceApprovedStay(property, roomType,
+                "ROOM_ONLY", a, a.plusDays(2), 3, 1);
+
+        assertThat(result.nights()).isEqualTo(2);
+        assertThat(result.accommodation()).isEqualByComparingTo("2500.00");
+        assertThat(result.extras()).isEqualByComparingTo("400.00");
+        assertThat(result.tax()).isEqualByComparingTo("60.00");
+        assertThat(result.total()).isEqualByComparingTo("2960.00");
+
+        assertThatThrownBy(() -> appJdbc.update(
+                "UPDATE public_booking_nightly_tariffs SET nightly_base_rate = 1 WHERE property_id = ?",
+                property)).hasRootCauseMessage("ERROR: permission denied for table public_booking_nightly_tariffs");
+    }
+
+    @Test
+    void cannotPriceStayWithMissingNightOrCrossProperty() {
+        LocalDate a = LocalDate.of(2027,1,3);
+        approveNight(a, "1000.00", "0.000");
+        assertThatThrownBy(() -> rates.priceApprovedStay(
+                property, roomType, "ROOM_ONLY", a, a.plusDays(2), 2, 1))
+                .isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> rates.priceApprovedStay(
+                UUID.randomUUID(), roomType, "ROOM_ONLY", a, a.plusDays(1), 2, 1))
+                .isInstanceOf(IllegalStateException.class);
+    }
+
+    @Test
+    void cannotApproveSecondRateForSameNightOrRewriteApprovedHistory() {
+        LocalDate a = LocalDate.of(2027,1,3);
+        approveNight(a, "1290.00", "0.000");
+        assertThatThrownBy(() -> approveNight(a, "1.00", "0.000"))
+                .hasRootCauseInstanceOf(org.postgresql.util.PSQLException.class);
+        assertThatThrownBy(() -> admin.update(
+                "UPDATE public_booking_nightly_tariffs SET nightly_base_rate = 1 WHERE property_id = ?",
+                property)).hasRootCauseInstanceOf(org.postgresql.util.PSQLException.class);
+    }
+}
