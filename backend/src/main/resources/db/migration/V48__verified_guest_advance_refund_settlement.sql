@@ -288,7 +288,7 @@ BEGIN
 
     v_disbursement:=gen_random_uuid();
     v_journal:=gen_random_uuid();
-    v_journal_number:='JE-'||v_property_code||'-'||NEXTVAL('guest_advance_refund_journal_number_seq')::TEXT;
+    v_journal_number:='JE-RFD-'||v_property_code||'-'||NEXTVAL('guest_advance_refund_journal_number_seq')::TEXT;
 
     INSERT INTO finance_journal_entries
        (id,property_id,accounting_period_id,entry_number,transaction_date,accounting_date,
