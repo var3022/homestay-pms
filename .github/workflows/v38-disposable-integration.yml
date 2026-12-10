@@ -128,7 +128,7 @@ jobs:
         shell: bash
         run: |
           psql -v ON_ERROR_STOP=1 <<'SQL'
-          DO $
+          DO $refund_guard$
           BEGIN
               IF NOT EXISTS (
                   SELECT 1 FROM pg_class WHERE oid = 'public.guest_refund_requests'::regclass
@@ -152,7 +152,7 @@ jobs:
               IF has_function_privilege('pms_app', 'public.fn_v43_validate_guest_refund_request()', 'EXECUTE') THEN
                   RAISE EXCEPTION 'Runtime app can execute restricted V43 trigger function';
               END IF;
-          END $;
+          END $refund_guard$;
           SQL
       - name: Apply restricted runtime grants
         env:
