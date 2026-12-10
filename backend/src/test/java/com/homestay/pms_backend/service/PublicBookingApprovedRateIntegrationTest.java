@@ -13,6 +13,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.env.Environment;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.springframework.test.context.TestPropertySource;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -22,8 +23,15 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 @IsolatedDatabaseTest
+@TestPropertySource(properties = {
+    "public.booking.holds-enabled=true",
+    "public.booking.quote-signing-secret=test-only-strong-signing-key-for-disposable-rate-test-2026",
+    "public.booking.advance-percent=30"
+})
 class PublicBookingApprovedRateIntegrationTest {
     @Autowired private PublicBookingApprovedRateService rates;
+    @Autowired private PublicBookingApprovedQuoteService quotes;
+    @Autowired private PublicBookingQuoteSigner quoteSigner;
     @Autowired private PropertyRepository properties;
     @Autowired private RoomTypeRepository types;
     @Autowired private Environment env;
@@ -112,6 +120,24 @@ class PublicBookingApprovedRateIntegrationTest {
         assertThatThrownBy(() -> appJdbc.update(
                 "UPDATE public_booking_nightly_tariffs SET nightly_base_rate = 1 WHERE property_id = ?",
                 property)).hasRootCauseMessage("ERROR: permission denied for table public_booking_nightly_tariffs");
+    }
+
+
+    @Test
+    void mixedApprovedRatesProduceSignedThirtyPercentQuoteAgainstRealDatabase() {
+        LocalDate in = LocalDate.of(2027,1,3);
+        approveNight(in, "1000.00", "5.000");
+        approveNight(in.plusDays(1), "1500.00", "0.000");
+        var quote = quotes.prepare(property, roomType, "ROOM_ONLY",
+                in, in.plusDays(2), 3, 1,
+                PublicBookingPaymentAmounts.Selection.ADVANCE);
+        var verified = quoteSigner.verify(quote.signedQuote(), property);
+        assertThat(verified.total()).isEqualByComparingTo("2960.00");
+        assertThat(verified.payableNow()).isEqualByComparingTo("888.00");
+        assertThat(verified.balanceAfterCheckIn()).isEqualByComparingTo("2072.00");
+        assertThat(verified.guests()).isEqualTo(3);
+        assertThat(verified.packageCode()).isEqualTo("ROOM_ONLY");
+        assertThat(quote.expiresAt()).isAfter(java.time.Instant.now());
     }
 
     @Test
