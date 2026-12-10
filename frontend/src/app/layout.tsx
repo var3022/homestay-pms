@@ -13,9 +13,9 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Your Homestay | A More Personal Stay",
+  title: "La Vivante Homestay | Stay. Relax. Experience.",
   description:
-    "Discover thoughtful rooms, welcoming spaces and a more personal kind of stay. Explore rooms and plan your visit.",
+    "Explore La Vivante Homestay, discover our accommodation and enquire directly about your stay.",
 };
 
 export default function RootLayout({
