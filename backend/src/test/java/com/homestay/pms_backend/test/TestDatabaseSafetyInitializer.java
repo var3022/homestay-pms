@@ -66,6 +66,19 @@ public class TestDatabaseSafetyInitializer implements ApplicationContextInitiali
             validateConnectivity(authUrl);
         }
 
+        // V30 isolation: finalization may not use the application or migration credentials.
+        if ("true".equalsIgnoreCase(env.getProperty("reconciliation.datasource.enabled"))) {
+            String reconciliationUrl = env.getProperty("reconciliation.datasource.url");
+            String reconciliationUser = env.getProperty("reconciliation.datasource.username");
+            if (!"pms_recon".equals(reconciliationUser)) {
+                throw new IllegalStateException("FATAL SAFETY BLOCK: Finalization test must use pms_recon.");
+            }
+            validateSafety(reconciliationUrl, "reconciliation.datasource.url");
+            validateCredentials(env.getProperty("reconciliation.datasource.password"),
+                    "reconciliation.datasource.password");
+            validateConnectivity(reconciliationUrl);
+        }
+
         log.info("Test database safety checks passed. Target isolated datasource verified: {}", sanitizeUrl(datasourceUrl));
     }
 
