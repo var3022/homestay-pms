@@ -138,6 +138,9 @@ jobs:
       - name: Verify combined runtime database permission boundaries
         working-directory: backend
         run: mvn -B -ntp '-Dtest=CombinedRuntimePermissionIntegrationTest' test
+      - name: Synthetic operational guest lifecycle acceptance
+        working-directory: backend
+        run: mvn -B -ntp '-Dtest=EndToEndGuestLifecycleAcceptanceTest' test
       - name: Setup Node 22
         uses: actions/setup-node@v4
         with:
