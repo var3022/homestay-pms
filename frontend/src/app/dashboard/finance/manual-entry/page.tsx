@@ -62,6 +62,8 @@ export default function ManualFinanceEntryPage() {
   const [invoice, setInvoice] = useState("");
   const [externalReference, setExternalReference] = useState("");
   const [verificationNotes, setVerificationNotes] = useState("");
+  const [nonCapitalConfirmed, setNonCapitalConfirmed] = useState(false);
+  const [classificationRationale, setClassificationRationale] = useState("");
 
   const loadRegisters = useCallback(async (id: string) => {
     const [ownerRes, vendorRes] = await Promise.all([
@@ -141,6 +143,9 @@ export default function ManualFinanceEntryPage() {
     if (mode === "expense" && paymentType === "VENDOR_BILL_UNPAID" && (!vendorId || !invoice.trim())) {
       setError("Unpaid supplier bills require a registered vendor and invoice number."); return;
     }
+    if (mode === "expense" && !nonCapitalConfirmed) {
+      setError("You must confirm this is an operating expense, not a capital asset."); return;
+    }
     if (mode === "capital" && method === "BANK_CONTRIBUTION" && !externalReference.trim()) {
       setError("Bank contributions require a transaction reference."); return;
     }
@@ -163,8 +168,8 @@ export default function ManualFinanceEntryPage() {
         description: description.trim(), vendorInvoiceNumber: invoice.trim() || null,
         evidenceReference: evidenceReference.trim(), expenseDate: transactionDate,
         accountingDate, amount, currency: "INR",
-        nonCapitalExpenseConfirmed: true,
-        classificationRationale: "Manually classified as operating expense by authorized staff.",
+        nonCapitalExpenseConfirmed: nonCapitalConfirmed,
+        classificationRationale: classificationRationale.trim() || "Verified operating expense; not a capital asset.",
       };
       const response = await fetch(api(propertyId, mode === "capital" ? "owner-capital-contributions" : "expenses"), {
         method: "POST",
@@ -188,6 +193,8 @@ export default function ManualFinanceEntryPage() {
       setDescription("");
       setEvidenceReference("");
       setInvoice("");
+      setNonCapitalConfirmed(false);
+      setClassificationRationale("");
     } catch {
       setUncertain(true);
       setError("Network/response failure: posting status is UNKNOWN. Verify the ledger before retrying; do not create a second entry.");
@@ -235,6 +242,8 @@ export default function ManualFinanceEntryPage() {
                 <label className="space-y-1 text-sm">Vendor invoice number<input className={fieldClass} value={invoice} onChange={(e) => {setInvoice(e.target.value); clearPostingState();}} maxLength={128} /></label>
                 <label className="space-y-1 text-sm md:col-span-2">Expense description<input required className={fieldClass} value={description} onChange={(e) => {setDescription(e.target.value); clearPostingState();}} maxLength={500} /></label>
                 <label className="space-y-1 text-sm md:col-span-2">Receipt or evidence reference<input required className={fieldClass} value={evidenceReference} onChange={(e) => {setEvidenceReference(e.target.value); clearPostingState();}} maxLength={500} /></label>
+                <label className="space-y-1 text-sm md:col-span-2">Classification notes<input className={fieldClass} value={classificationRationale} onChange={(e) => {setClassificationRationale(e.target.value); clearPostingState();}} maxLength={500} placeholder="Why is this operating expense rather than an asset?" /></label>
+                <label className="flex items-start gap-2 text-sm md:col-span-2"><input type="checkbox" className="mt-1" checked={nonCapitalConfirmed} onChange={(e) => {setNonCapitalConfirmed(e.target.checked); clearPostingState();}} /><span>I have verified that this is an operating expense, not a capital purchase or owner contribution.</span></label>
               </>}
               <label className="space-y-1 text-sm">Amount (INR)<input required inputMode="decimal" className={fieldClass} value={amount} onChange={(e) => {setAmount(e.target.value); clearPostingState();}} placeholder="2500.00" /></label>
               <label className="space-y-1 text-sm">Transaction date<input required type="date" className={fieldClass} value={transactionDate} onChange={(e) => {setTransactionDate(e.target.value); clearPostingState();}} /></label>
