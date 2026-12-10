@@ -22,6 +22,10 @@ type RefundEvidence = {
   requestedAt: string;
   reviewDecision: string | null;
   reviewedAt: string | null;
+  disbursementId: string | null;
+  disbursementMethod: string | null;
+  journalEntryId: string | null;
+  verifiedAt: string | null;
 };
 
 export default function RefundEvidencePage() {
@@ -98,8 +102,9 @@ export default function RefundEvidencePage() {
       </div>
       <section className="mx-auto max-w-6xl space-y-5 p-5">
         <div className="rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">
-          Refund requests and independent review decisions are recorded as evidence only.
-          A review decision is not proof of payout. Journal reversals and disbursements are not enabled here.
+          A refund decision is NOT proof of payout. Settlement status is shown separately only when
+          an external cash/bank refund has already been independently verified and posted to the journal.
+          This system does not initiate bank transfers or make payments.
         </div>
         <div className="flex items-center justify-between">
           <p className="text-sm text-[#58685e]">Latest 100 source-linked refund requests for your authorized property.</p>
@@ -123,7 +128,7 @@ export default function RefundEvidencePage() {
                 <tr><th className="p-3">Requested</th><th className="p-3">Source</th>
                   <th className="p-3">Amount</th><th className="p-3">Decision</th>
                   <th className="p-3">Reason / Evidence</th>
-                  <th className="p-3">Independent review</th></tr>
+                  <th className="p-3">Settlement</th><th className="p-3">Action</th></tr>
               </thead>
               <tbody>{rows.map(row => (
                 <tr className="border-b last:border-0" key={row.requestId}>
@@ -138,10 +143,19 @@ export default function RefundEvidencePage() {
                   </td>
                   <td className="p-3 align-top">{row.reason}
                     <span className="mt-1 block text-xs text-[#63776b]">{row.evidenceReference}</span></td>
-                  <td className="p-3 align-top">{!row.reviewDecision && row.sourceType === "UNAPPLIED_ADVANCE" ?
-                    <Link className="underline" href={`/dashboard/finance/refund-requests/${encodeURIComponent(row.requestId)}/review`}>
-                      Review (no payout)
-                    </Link> : <span className="text-xs">Read only</span>}</td>
+                  <td className="p-3 align-top">
+                    {row.disbursementId ? <><strong>Verified external payout posted</strong>
+                      <span className="mt-1 block break-all text-xs">Journal {row.journalEntryId}</span>
+                      <span className="mt-1 block text-xs">{row.disbursementMethod} • {row.verifiedAt?.slice(0, 10)}</span></>
+                      : <span className="text-xs">No verified payout posted</span>}
+                  </td>
+                  <td className="p-3 align-top">
+                    {!row.reviewDecision && row.sourceType === "UNAPPLIED_ADVANCE" ?
+                      <Link className="underline" href={`/dashboard/finance/refund-requests/${encodeURIComponent(row.requestId)}/review`}>Independent review</Link>
+                      : row.reviewDecision === "APPROVED" && !row.disbursementId ?
+                      <Link className="underline" href={`/dashboard/finance/refund-requests/${encodeURIComponent(row.requestId)}/verified-payout`}>Record verified payout</Link>
+                      : <span className="text-xs">No action</span>}
+                  </td>
                 </tr>
               ))}</tbody>
             </table>
