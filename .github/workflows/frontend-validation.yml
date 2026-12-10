@@ -5,6 +5,7 @@ on:
     branches:
       - feature/la-vivante-public-site
       - feature/public-live-booking
+      - feature/guest-refund-safety-foundation
   pull_request:
     paths:
       - "frontend/**"
