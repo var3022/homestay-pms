@@ -73,6 +73,30 @@ public class FinanceBankReconciliationSession {
     @Column(name = "cancel_reason", length = 255)
     private String cancelReason;
 
+    @Column(name = "finalized_by", length = 100)
+    private String finalizedBy;
+
+    @Column(name = "finalized_at")
+    private Instant finalizedAt;
+
+    @Column(name = "finalization_idempotency_key", length = 128)
+    private String finalizationIdempotencyKey;
+
+    @Column(name = "actual_gl_book_balance", precision = 18, scale = 2)
+    private BigDecimal actualGlBookBalance;
+
+    @Column(name = "verified_deposits_in_transit_total", precision = 18, scale = 2)
+    private BigDecimal verifiedDepositsInTransitTotal;
+
+    @Column(name = "verified_unpresented_payments_total", precision = 18, scale = 2)
+    private BigDecimal verifiedUnpresentedPaymentsTotal;
+
+    @Column(name = "adjusted_bank_balance", precision = 18, scale = 2)
+    private BigDecimal adjustedBankBalance;
+
+    @Column(name = "reconciled_difference", precision = 18, scale = 2)
+    private BigDecimal reconciledDifference;
+
     public UUID getId() { return id; }
     public void setId(UUID id) { this.id = id; }
 
@@ -126,4 +150,28 @@ public class FinanceBankReconciliationSession {
 
     public String getCancelReason() { return cancelReason; }
     public void setCancelReason(String cancelReason) { this.cancelReason = cancelReason; }
+
+    public String getFinalizedBy() { return finalizedBy; }
+    public void setFinalizedBy(String finalizedBy) { this.finalizedBy = finalizedBy; }
+
+    public Instant getFinalizedAt() { return finalizedAt; }
+    public void setFinalizedAt(Instant finalizedAt) { this.finalizedAt = finalizedAt; }
+
+    public String getFinalizationIdempotencyKey() { return finalizationIdempotencyKey; }
+    public void setFinalizationIdempotencyKey(String finalizationIdempotencyKey) { this.finalizationIdempotencyKey = finalizationIdempotencyKey; }
+
+    public BigDecimal getActualGlBookBalance() { return actualGlBookBalance; }
+    public void setActualGlBookBalance(BigDecimal actualGlBookBalance) { this.actualGlBookBalance = actualGlBookBalance; }
+
+    public BigDecimal getVerifiedDepositsInTransitTotal() { return verifiedDepositsInTransitTotal; }
+    public void setVerifiedDepositsInTransitTotal(BigDecimal verifiedDepositsInTransitTotal) { this.verifiedDepositsInTransitTotal = verifiedDepositsInTransitTotal; }
+
+    public BigDecimal getVerifiedUnpresentedPaymentsTotal() { return verifiedUnpresentedPaymentsTotal; }
+    public void setVerifiedUnpresentedPaymentsTotal(BigDecimal verifiedUnpresentedPaymentsTotal) { this.verifiedUnpresentedPaymentsTotal = verifiedUnpresentedPaymentsTotal; }
+
+    public BigDecimal getAdjustedBankBalance() { return adjustedBankBalance; }
+    public void setAdjustedBankBalance(BigDecimal adjustedBankBalance) { this.adjustedBankBalance = adjustedBankBalance; }
+
+    public BigDecimal getReconciledDifference() { return reconciledDifference; }
+    public void setReconciledDifference(BigDecimal reconciledDifference) { this.reconciledDifference = reconciledDifference; }
 }

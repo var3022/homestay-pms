@@ -7,6 +7,7 @@ import com.homestay.pms_backend.dto.request.FinanceReconciliationSessionCancelRe
 import com.homestay.pms_backend.dto.request.FinanceReconciliationSessionCreateRequest;
 import com.homestay.pms_backend.dto.response.FinanceReconciliationSessionPreviewResponse;
 import com.homestay.pms_backend.dto.response.FinanceReconciliationSessionResponse;
+import com.homestay.pms_backend.dto.response.FinanceReconciliationSnapshotResponse;
 import com.homestay.pms_backend.enums.ReconciliationSessionStatus;
 import com.homestay.pms_backend.security.authorization.FinanceReconciliationAuthorizationGuard;
 import com.homestay.pms_backend.service.FinanceBankReconciliationSessionService;
@@ -136,5 +137,26 @@ public class FinanceReconciliationSessionController {
     ) {
         authorizationGuard.requireReconciliationManage(propertyId);
         return ResponseEntity.ok(sessionService.cancelSession(propertyId, bankAccountId, sessionId, request));
+    }
+
+    @PostMapping("/{sessionId}/finalize")
+    public ResponseEntity<FinanceReconciliationSnapshotResponse> finalizeSession(
+            @PathVariable UUID propertyId,
+            @PathVariable UUID bankAccountId,
+            @PathVariable UUID sessionId,
+            @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey
+    ) {
+        authorizationGuard.requireReconciliationFinalize(propertyId);
+        return ResponseEntity.ok(sessionService.finalizeSession(propertyId, bankAccountId, sessionId, idempotencyKey));
+    }
+
+    @GetMapping("/{sessionId}/snapshot")
+    public ResponseEntity<FinanceReconciliationSnapshotResponse> getSnapshot(
+            @PathVariable UUID propertyId,
+            @PathVariable UUID bankAccountId,
+            @PathVariable UUID sessionId
+    ) {
+        authorizationGuard.requireReconciliationRead(propertyId);
+        return ResponseEntity.ok(sessionService.getSnapshot(propertyId, bankAccountId, sessionId));
     }
 }

@@ -289,6 +289,15 @@ public enum StaffOperation {
     FINANCE_RECONCILIATION_MANAGE(Set.of(
             StaffRole.SUPER_ADMIN,
             StaffRole.PROPERTY_ADMIN
+    )),
+
+    /**
+     * Authorize finalization of a property-scoped bank reconciliation session.
+     * Restricted strictly to SUPER_ADMIN and assigned PROPERTY_ADMIN.
+     */
+    FINANCE_RECONCILIATION_FINALIZE(Set.of(
+            StaffRole.SUPER_ADMIN,
+            StaffRole.PROPERTY_ADMIN
     ));
 
     private final Set<StaffRole> authorizedRoles;

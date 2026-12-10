@@ -46,6 +46,10 @@ public class FinanceReconciliationAuthorizationGuard {
         return requireOperation(propertyId, StaffOperation.FINANCE_RECONCILIATION_MANAGE);
     }
 
+    public Property requireReconciliationFinalize(UUID propertyId) {
+        return requireOperation(propertyId, StaffOperation.FINANCE_RECONCILIATION_FINALIZE);
+    }
+
     private Property requireOperation(UUID propertyId, StaffOperation operation) {
         Property property = propertyRepository.findById(propertyId)
                 .orElseThrow(() -> new ResourceNotFoundException("Property not found with id: " + propertyId));

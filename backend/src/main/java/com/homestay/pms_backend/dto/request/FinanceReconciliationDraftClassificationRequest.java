@@ -17,6 +17,8 @@ public class FinanceReconciliationDraftClassificationRequest {
 
     private UUID journalLineId;
 
+    private UUID pairedJournalLineId;
+
     @NotNull(message = "classification is required")
     private ReconciliationDraftClassificationType classification;
 
@@ -32,6 +34,9 @@ public class FinanceReconciliationDraftClassificationRequest {
 
     public UUID getJournalLineId() { return journalLineId; }
     public void setJournalLineId(UUID journalLineId) { this.journalLineId = journalLineId; }
+
+    public UUID getPairedJournalLineId() { return pairedJournalLineId; }
+    public void setPairedJournalLineId(UUID pairedJournalLineId) { this.pairedJournalLineId = pairedJournalLineId; }
 
     public ReconciliationDraftClassificationType getClassification() { return classification; }
     public void setClassification(ReconciliationDraftClassificationType classification) { this.classification = classification; }
