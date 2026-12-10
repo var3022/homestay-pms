@@ -54,6 +54,45 @@ public final class GuestRefundEligibility {
         return credit.subtract(refunded);
     }
 
+    /**
+     * Original receipt cap for source-linked advance refunds. Deposit applications
+     * are already linked to advance_receipt_id in V18, so the caller must sum
+     * POSTED applications and confirmed refunds for that exact receipt.
+     * The folio-wide available liability remains an independent upper bound.
+     * Pending payouts must be reserved separately under the same database lock.
+     */
+    public static BigDecimal remainingOriginalAdvanceReceipt(
+            BigDecimal originalPostedReceiptAmount,
+            BigDecimal postedApplicationsForReceipt,
+            BigDecimal postedRefundsForReceipt,
+            BigDecimal folioWideUnappliedAdvance) {
+        BigDecimal received = money("originalPostedReceiptAmount", originalPostedReceiptAmount);
+        BigDecimal applied = money("postedApplicationsForReceipt", postedApplicationsForReceipt);
+        BigDecimal refunded = money("postedRefundsForReceipt", postedRefundsForReceipt);
+        BigDecimal folioAvailable = money("folioWideUnappliedAdvance", folioWideUnappliedAdvance);
+        if (applied.add(refunded).compareTo(received) > 0) {
+            throw new BusinessValidationException("Original advance receipt has inconsistent applications/refunds");
+        }
+        return received.subtract(applied).subtract(refunded).min(folioAvailable);
+    }
+
+    /**
+     * Refund of an original AR collection additionally requires a posted credit
+     * derived from a lawful charge correction, not merely a paid collection.
+     */
+    public static BigDecimal remainingOriginalArCollection(
+            BigDecimal originalPostedCollectionAmount,
+            BigDecimal priorRefundsForCollection,
+            BigDecimal remainingApprovedArCreditForFolio) {
+        BigDecimal collected = money("originalPostedCollectionAmount", originalPostedCollectionAmount);
+        BigDecimal refunded = money("priorRefundsForCollection", priorRefundsForCollection);
+        BigDecimal credited = money("remainingApprovedArCreditForFolio", remainingApprovedArCreditForFolio);
+        if (refunded.compareTo(collected) > 0) {
+            throw new BusinessValidationException("Original AR collection refund exceeds the collected amount");
+        }
+        return collected.subtract(refunded).min(credited);
+    }
+
     public static BigDecimal validateRequest(Source source, BigDecimal requested,
             BigDecimal advanceAvailable, BigDecimal arCreditAvailable) {
         if (source == null) {
