@@ -6,6 +6,17 @@ The existing receipt paths post advance money to Guest Advance Liability (2100),
 settled Guest AR is credited to Receivables (1100). Reversals must preserve this
 difference. Cancelling a reservation is NOT sufficient to pay out a refund.
 
+## Read-only staff finance evidence endpoint
+
+- `GET /api/v1/properties/{propertyId}/finance/refund-requests` is
+  read-only, lists at most 100 newest requests and joined review decisions,
+  and requires the existing property-scoped finance reporting authorization.
+- The SQL query is parameterized by the authorized property ID. A denied
+  request cannot execute the query; this is checked by a unit test.
+- The endpoint does not display payout details or issue any financial mutation.
+  It is not a complete approval or settlement UI. The feature branch requires
+  V43 and V44 to be migrated before this endpoint is usable.
+
 ## V44 independent review evidence — non-executable
 
 - V44 adds append-only `guest_refund_review_decisions` with at most one
