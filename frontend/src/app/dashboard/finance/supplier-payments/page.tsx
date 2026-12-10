@@ -18,7 +18,7 @@ type Summary = {
 };
 
 function inrPaise(value: string): bigint | null {
-  if (!/^(?:0|[1-9]\\d{0,11})(?:\\.\\d{1,2})?$/.test(value)) return null;
+  if (!/^(?:0|[1-9]\d{0,11})(?:\.\d{1,2})?$/.test(value)) return null;
   const [whole, decimal = ""] = value.split(".");
   return BigInt(whole) * BigInt(100) + BigInt(decimal.padEnd(2, "0"));
 }
