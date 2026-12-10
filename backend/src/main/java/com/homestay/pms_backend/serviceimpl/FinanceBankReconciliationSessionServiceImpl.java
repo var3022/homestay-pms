@@ -29,6 +29,7 @@ import com.homestay.pms_backend.service.FinanceBankReconciliationSessionService;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.dao.DataAccessException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
@@ -39,6 +40,8 @@ import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
@@ -72,6 +75,7 @@ public class FinanceBankReconciliationSessionServiceImpl implements FinanceBankR
     private final FinanceBankAccountRepository bankAccountRepository;
     private final PropertyRepository propertyRepository;
     private final NamedParameterJdbcTemplate jdbcTemplate;
+    private NamedParameterJdbcTemplate reconciliationJdbcTemplate;
     private final TransactionTemplate writeTemplate;
     private final TransactionTemplate readNewTemplate;
 
@@ -95,6 +99,16 @@ public class FinanceBankReconciliationSessionServiceImpl implements FinanceBankR
         this.readNewTemplate = new TransactionTemplate(transactionManager);
         this.readNewTemplate.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
         this.readNewTemplate.setReadOnly(true);
+    }
+
+    /**
+     * Optional by design: an unprovisioned finalization role must disable the operation,
+     * not silently fall back to the broadly privileged pms_app connection.
+     */
+    @Autowired(required = false)
+    public void setReconciliationJdbcTemplate(
+            @Qualifier("reconciliationJdbcTemplate") NamedParameterJdbcTemplate reconciliationJdbcTemplate) {
+        this.reconciliationJdbcTemplate = Objects.requireNonNull(reconciliationJdbcTemplate);
     }
 
     @Override
@@ -1528,9 +1542,15 @@ public class FinanceBankReconciliationSessionServiceImpl implements FinanceBankR
         requireSession(propertyId, bankAccountId, sessionId);
         String actor = resolveActor();
 
+        if (reconciliationJdbcTemplate == null) {
+            throw new ResponseStatusException(
+                    HttpStatus.SERVICE_UNAVAILABLE,
+                    "Bank reconciliation finalization is unavailable until the dedicated database role is configured.");
+        }
+
         Boolean replayed;
         try {
-            replayed = jdbcTemplate.queryForObject(
+            replayed = reconciliationJdbcTemplate.queryForObject(
                     """
                     SELECT fn_finalize_bank_reconciliation_session(
                         :propertyId,
