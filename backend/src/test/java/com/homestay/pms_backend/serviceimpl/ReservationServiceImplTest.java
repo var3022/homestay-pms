@@ -362,9 +362,10 @@ class ReservationServiceImplTest {
 
         when(roomRepository.countByPropertyIdAndRoomTypeIdAndActiveTrueAndStatusNot(
                 propertyId, roomTypeId, RoomStatus.OUT_OF_SERVICE)).thenReturn(3L);
-        when(reservationRoomRepository.sumReservedQuantityForOverlappingDatesExcludingReservation(
-                eq(propertyId), eq(roomTypeId), eq(LocalDate.of(2026, 11, 10)), eq(LocalDate.of(2026, 11, 14)),
-                any(), eq(reservationId))).thenReturn(1L);
+        when(reservationRoomRepository.findActiveDemandIntervalsExcludingReservation(
+                eq(propertyId), eq(roomTypeId), any(), eq(reservationId)))
+                .thenReturn(List.<Object[]>of(new Object[]{
+                        LocalDate.of(2026, 11, 10), LocalDate.of(2026, 11, 15), 1L}));
 
         ReservationUpdateRequest request = new ReservationUpdateRequest();
         request.setCheckOutDate(LocalDate.of(2026, 11, 14));
@@ -404,9 +405,10 @@ class ReservationServiceImplTest {
                 propertyId, roomTypeId, RoomStatus.OUT_OF_SERVICE)).thenReturn(3L);
 
         // Other reservations already reserved 2 rooms on the new dates Nov 10 - Nov 15
-        when(reservationRoomRepository.sumReservedQuantityForOverlappingDatesExcludingReservation(
-                eq(propertyId), eq(roomTypeId), eq(LocalDate.of(2026, 11, 10)), eq(LocalDate.of(2026, 11, 15)),
-                any(), eq(reservationId))).thenReturn(2L);
+        when(reservationRoomRepository.findActiveDemandIntervalsExcludingReservation(
+                eq(propertyId), eq(roomTypeId), any(), eq(reservationId)))
+                .thenReturn(List.<Object[]>of(new Object[]{
+                        LocalDate.of(2026, 11, 10), LocalDate.of(2026, 11, 15), 2L}));
 
         // Available = 3 - 2 = 1. But rr requires 2.
         ReservationUpdateRequest request = new ReservationUpdateRequest();
@@ -448,9 +450,10 @@ class ReservationServiceImplTest {
         // Total rooms = 3, other reserved = 1 -> Available = 2 (>= 1 required)
         when(roomRepository.countByPropertyIdAndRoomTypeIdAndActiveTrueAndStatusNot(
                 propertyId, roomTypeId, RoomStatus.OUT_OF_SERVICE)).thenReturn(3L);
-        when(reservationRoomRepository.sumReservedQuantityForOverlappingDatesExcludingReservation(
-                eq(propertyId), eq(roomTypeId), eq(LocalDate.of(2026, 11, 10)), eq(LocalDate.of(2026, 11, 14)),
-                any(), eq(reservationId))).thenReturn(1L);
+        when(reservationRoomRepository.findActiveDemandIntervalsExcludingReservation(
+                eq(propertyId), eq(roomTypeId), any(), eq(reservationId)))
+                .thenReturn(List.<Object[]>of(new Object[]{
+                        LocalDate.of(2026, 11, 10), LocalDate.of(2026, 11, 15), 1L}));
 
         ReservationUpdateRequest request = new ReservationUpdateRequest();
         request.setCheckOutDate(LocalDate.of(2026, 11, 14));
@@ -520,9 +523,10 @@ class ReservationServiceImplTest {
         // Capacity: 2 total rooms, 1 booked by others -> 1 available
         when(roomRepository.countByPropertyIdAndRoomTypeIdAndActiveTrueAndStatusNot(
                 propertyId, roomTypeId, RoomStatus.OUT_OF_SERVICE)).thenReturn(2L);
-        when(reservationRoomRepository.sumReservedQuantityForOverlappingDatesExcludingReservation(
-                eq(propertyId), eq(roomTypeId), eq(LocalDate.of(2026, 11, 10)), eq(LocalDate.of(2026, 11, 15)),
-                any(), eq(reservationId))).thenReturn(1L);
+        when(reservationRoomRepository.findActiveDemandIntervalsExcludingReservation(
+                eq(propertyId), eq(roomTypeId), any(), eq(reservationId)))
+                .thenReturn(List.<Object[]>of(new Object[]{
+                        LocalDate.of(2026, 11, 10), LocalDate.of(2026, 11, 15), 1L}));
 
         // Request extension to Nov 15
         ReservationUpdateRequest request = new ReservationUpdateRequest();

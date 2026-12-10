@@ -1,0 +1,106 @@
+name: Booking Inventory PostgreSQL Integration
+
+on:
+  push:
+    branches:
+      - feature/public-live-booking
+  pull_request:
+    paths:
+      - "backend/**"
+      - "scripts/**"
+      - ".github/workflows/booking-inventory-integration.yml"
+  workflow_dispatch:
+
+jobs:
+  integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16
+        ports:
+          - 5433:5432
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: ci_postgres_only
+          POSTGRES_DB: v7_disposable_db
+        options: >-
+          --health-cmd "pg_isready -U postgres -d v7_disposable_db"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: "5433"
+      PGDATABASE: v7_disposable_db
+      TEST_DATASOURCE_URL: jdbc:postgresql://127.0.0.1:5433/v7_disposable_db
+      TEST_FLYWAY_URL: jdbc:postgresql://127.0.0.1:5433/v7_disposable_db
+      TEST_AUTH_DATASOURCE_URL: jdbc:postgresql://127.0.0.1:5433/v7_disposable_db
+      TEST_DATASOURCE_PASSWORD: ci_app_only
+      TEST_FLYWAY_PASSWORD: ci_admin_only
+      TEST_AUTH_DATASOURCE_PASSWORD: ci_auth_only
+      TEST_AUTH_DATASOURCE_ENABLED: "true"
+      TEST_FLYWAY_ENABLED: "false"
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+          cache-dependency-path: backend/pom.xml
+      - name: Include V30-V33 from finance branch for migration compatibility
+        run: |
+          set -euo pipefail
+          git fetch --no-tags --depth=1 origin development/v30-reconciliation
+          for file in \
+            V30__create_finance_bank_reconciliation_finalization.sql \
+            V31__secure_statement_import_audit_writer.sql \
+            V32__secure_reconciliation_draft_audit_writer.sql \
+            V33__secure_reconciliation_draft_audit_trigger.sql
+          do
+            path="backend/src/main/resources/db/migration/$file"
+            git show "FETCH_HEAD:$path" > "$path"
+            test -s "$path"
+          done
+      - name: Install disposable PostgreSQL client
+        run: sudo apt-get update -qq && sudo apt-get install -y postgresql-client
+      - name: Provision disposable database users and schema
+        env:
+          PGUSER: postgres
+          PGPASSWORD: ci_postgres_only
+        run: |
+          psql -v ON_ERROR_STOP=1 <<'SQL'
+          CREATE ROLE pms_admin LOGIN PASSWORD 'ci_admin_only';
+          CREATE ROLE pms_app LOGIN PASSWORD 'ci_app_only';
+          CREATE ROLE pms_auth LOGIN PASSWORD 'ci_auth_only';
+          CREATE ROLE pms_finance_admin LOGIN PASSWORD 'ci_finance_only';
+          CREATE ROLE pms_recon LOGIN NOINHERIT PASSWORD 'ci_recon_only';
+          GRANT ALL PRIVILEGES ON DATABASE v7_disposable_db TO pms_admin;
+          ALTER SCHEMA public OWNER TO pms_admin;
+          GRANT USAGE ON SCHEMA public TO pms_app, pms_auth, pms_finance_admin, pms_recon;
+          SQL
+      - name: Apply all versioned migration SQL to disposable database
+        env:
+          PGUSER: pms_admin
+          PGPASSWORD: ci_admin_only
+        run: |
+          set -euo pipefail
+          while IFS= read -r migration; do
+            echo "Applying $(basename "$migration")"
+            psql -v ON_ERROR_STOP=1 -1 -f "$migration" >/dev/null
+          done < <(find backend/src/main/resources/db/migration -maxdepth 1 -name 'V*__*.sql' | sort -V)
+      - name: Apply runtime grants on disposable database
+        env:
+          PGUSER: postgres
+          PGPASSWORD: ci_postgres_only
+        run: |
+          psql -v ON_ERROR_STOP=1 -f scripts/roles_and_grants.sql >/dev/null
+          psql -v ON_ERROR_STOP=1 -f scripts/post_v9_grants.sql >/dev/null
+          psql -v ON_ERROR_STOP=1 -f scripts/post_v10_grants.sql >/dev/null
+      - name: Run isolated reservation inventory concurrency and calendar integration tests
+        working-directory: backend
+        run: mvn -B -ntp '-Dtest=ReservationInventoryConcurrencyIntegrationTest,ReservationCalendarIntegrationTest,PublicAvailabilityHttpIntegrationTest,PublicBookingHoldIntegrationTest,PublicBookingApprovedRateIntegrationTest' test

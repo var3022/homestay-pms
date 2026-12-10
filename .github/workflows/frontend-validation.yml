@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - feature/la-vivante-public-site
+      - feature/public-live-booking
   pull_request:
     paths:
       - "frontend/**"

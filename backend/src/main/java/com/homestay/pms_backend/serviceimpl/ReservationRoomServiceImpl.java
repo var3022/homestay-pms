@@ -17,6 +17,9 @@ import com.homestay.pms_backend.repository.RoomRepository;
 import com.homestay.pms_backend.repository.RoomTypeRepository;
 import com.homestay.pms_backend.service.ReservationPricingService;
 import com.homestay.pms_backend.service.ReservationRoomService;
+import com.homestay.pms_backend.service.RoomInventoryCalculator;
+import com.homestay.pms_backend.repository.PublicBookingHoldRepository;
+import java.time.Instant;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -30,6 +33,13 @@ import java.util.UUID;
 public class ReservationRoomServiceImpl implements ReservationRoomService {
 
     private final ReservationRoomRepository reservationRoomRepository;
+    private PublicBookingHoldRepository bookingHoldRepository;
+
+    @Autowired(required = false)
+    public void setBookingHoldRepository(PublicBookingHoldRepository repository) {
+        this.bookingHoldRepository = repository;
+    }
+
     private final ReservationRoomMapper reservationRoomMapper;
     private final ReservationRepository reservationRepository;
     private final RoomTypeRepository roomTypeRepository;
@@ -118,21 +128,19 @@ public class ReservationRoomServiceImpl implements ReservationRoomService {
                 request.getRoomTypeId(),
                 RoomStatus.OUT_OF_SERVICE);
 
-        Long reservedQuantityByOthers = reservationRoomRepository
-                .sumReservedQuantityForOverlappingDatesExcludingReservation(
+        List<Object[]> demandIntervals = new java.util.ArrayList<>(
+                reservationRoomRepository.findActiveDemandIntervalsExcludingReservation(
                         reservation.getPropertyId(),
                         request.getRoomTypeId(),
-                        reservation.getCheckInDate(),
-                        reservation.getCheckOutDate(),
-                        List.of(
-                                ReservationStatus.PENDING,
-                                ReservationStatus.CONFIRMED,
-                                ReservationStatus.CHECKED_IN
-                        ),
-                        reservation.getId()
-                );
-
-        long alreadyReservedByOthers = reservedQuantityByOthers == null ? 0L : reservedQuantityByOthers;
+                        List.of(ReservationStatus.PENDING, ReservationStatus.CONFIRMED,
+                                ReservationStatus.CHECKED_IN),
+                        reservation.getId()));
+        if (bookingHoldRepository != null) {
+            demandIntervals.addAll(bookingHoldRepository.findActiveDemandIntervals(
+                    reservation.getPropertyId(), request.getRoomTypeId(), Instant.now()));
+        }
+        long alreadyReservedByOthers = RoomInventoryCalculator.maxOverlappingUnits(
+                demandIntervals, reservation.getCheckInDate(), reservation.getCheckOutDate());
         long availableExcludingThis = totalRooms - alreadyReservedByOthers;
         int totalRequiredQuantity = existingActiveQuantity + request.getQuantity();
 

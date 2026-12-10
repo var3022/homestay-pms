@@ -193,9 +193,9 @@ class ReservationRoomServiceImplTest {
                 propertyId, roomTypeId, RoomStatus.OUT_OF_SERVICE)).thenReturn(3L);
 
         // 3 rooms already reserved by OTHER reservations on these stay dates
-        when(reservationRoomRepository.sumReservedQuantityForOverlappingDatesExcludingReservation(
-                eq(propertyId), eq(roomTypeId), eq(reservation.getCheckInDate()), eq(reservation.getCheckOutDate()), any(), eq(reservationId)))
-                .thenReturn(3L);
+        when(reservationRoomRepository.findActiveDemandIntervalsExcludingReservation(
+                eq(propertyId), eq(roomTypeId), any(), eq(reservationId)))
+                .thenReturn(List.<Object[]>of(new Object[]{reservation.getCheckInDate(), reservation.getCheckOutDate(), 3L}));
 
         // available = 3 - 3 = 0, requested = 1
         assertThatThrownBy(() -> reservationRoomService.addReservationRoom(addRequest))
@@ -227,9 +227,9 @@ class ReservationRoomServiceImplTest {
                 propertyId, roomTypeId, RoomStatus.OUT_OF_SERVICE)).thenReturn(2L);
 
         // Other reservations reserved 0 rooms
-        when(reservationRoomRepository.sumReservedQuantityForOverlappingDatesExcludingReservation(
-                eq(propertyId), eq(roomTypeId), eq(reservation.getCheckInDate()), eq(reservation.getCheckOutDate()), any(), eq(reservationId)))
-                .thenReturn(0L);
+        when(reservationRoomRepository.findActiveDemandIntervalsExcludingReservation(
+                eq(propertyId), eq(roomTypeId), any(), eq(reservationId)))
+                .thenReturn(List.<Object[]>of());
 
         // Available excluding this reservation = 2.
         // Existing active = 1, requested addition = 2 -> total required = 3 > 2 available!
@@ -265,9 +265,9 @@ class ReservationRoomServiceImplTest {
                 propertyId, roomTypeId, RoomStatus.OUT_OF_SERVICE)).thenReturn(3L);
 
         // Other reservations have 1 room
-        when(reservationRoomRepository.sumReservedQuantityForOverlappingDatesExcludingReservation(
-                eq(propertyId), eq(roomTypeId), eq(reservation.getCheckInDate()), eq(reservation.getCheckOutDate()), any(), eq(reservationId)))
-                .thenReturn(1L);
+        when(reservationRoomRepository.findActiveDemandIntervalsExcludingReservation(
+                eq(propertyId), eq(roomTypeId), any(), eq(reservationId)))
+                .thenReturn(List.<Object[]>of(new Object[]{reservation.getCheckInDate(), reservation.getCheckOutDate(), 1L}));
 
         // Available excluding this reservation = 3 - 1 = 2.
         // Existing active = 1, requested = 1 -> Total required = 2 <= 2 available. Allowed!
@@ -317,9 +317,9 @@ class ReservationRoomServiceImplTest {
                 propertyId, roomTypeId, RoomStatus.OUT_OF_SERVICE)).thenReturn(2L);
 
         // Other reservations reserved 0 rooms
-        when(reservationRoomRepository.sumReservedQuantityForOverlappingDatesExcludingReservation(
-                eq(propertyId), eq(roomTypeId), eq(reservation.getCheckInDate()), eq(reservation.getCheckOutDate()), any(), eq(reservationId)))
-                .thenReturn(0L);
+        when(reservationRoomRepository.findActiveDemandIntervalsExcludingReservation(
+                eq(propertyId), eq(roomTypeId), any(), eq(reservationId)))
+                .thenReturn(List.<Object[]>of());
 
         // If cancelled room were counted, existing active = 2, so adding 1 would total 3 > 2 (fail).
         // Since CANCELLED is ignored, existing active = 0, so adding 1 requires 1 <= 2 (succeeds).
@@ -356,9 +356,9 @@ class ReservationRoomServiceImplTest {
 
         when(roomRepository.countByPropertyIdAndRoomTypeIdAndActiveTrueAndStatusNot(
                 propertyId, roomTypeId, RoomStatus.OUT_OF_SERVICE)).thenReturn(3L);
-        when(reservationRoomRepository.sumReservedQuantityForOverlappingDatesExcludingReservation(
-                eq(propertyId), eq(roomTypeId), eq(reservation.getCheckInDate()), eq(reservation.getCheckOutDate()), any(), eq(reservationId)))
-                .thenReturn(1L);
+        when(reservationRoomRepository.findActiveDemandIntervalsExcludingReservation(
+                eq(propertyId), eq(roomTypeId), any(), eq(reservationId)))
+                .thenReturn(List.<Object[]>of(new Object[]{reservation.getCheckInDate(), reservation.getCheckOutDate(), 1L}));
 
         ReservationRoom roomToSave = new ReservationRoom();
         roomToSave.setId(UUID.randomUUID());

@@ -6,6 +6,30 @@ import { useTodayDate, getTodayDateString, getNextDay } from "./dateUtils";
 import EnquiryModal from "./EnquiryModal";
 import { PackageId, DEFAULT_PACKAGE_ID } from "./pricingData";
 
+type RoomAvailability = {
+  code: string;
+  name: string;
+  baseGuests: number;
+  maxGuests: number;
+  availableUnits: number;
+};
+
+type BookingPaymentTerms = {
+  choice: "FULL_ONLY" | "ADVANCE_OR_FULL";
+  advancePercent: number;
+  remainingPercent: number;
+  daysUntilCheckIn: number;
+  paymentRequiredForConfirmation: boolean;
+};
+
+type LiveAvailability = {
+  checkIn: string;
+  checkOut: string;
+  instantBookingEnabled: boolean;
+  paymentTerms: BookingPaymentTerms;
+  rooms: RoomAvailability[];
+};
+
 export default function BookingSection() {
 	const today = useTodayDate();
 	const [checkIn, setCheckIn] = useState("");
@@ -14,6 +38,10 @@ export default function BookingSection() {
 	const [selectedRoom, setSelectedRoom] = useState("No specific preference");
 	const [selectedPackage, setSelectedPackage] = useState<PackageId>(DEFAULT_PACKAGE_ID);
 	const [isModalOpen, setIsModalOpen] = useState(false);
+	const [availability, setAvailability] = useState<LiveAvailability | null>(null);
+	const [availabilityError, setAvailabilityError] = useState("");
+	const [checkingAvailability, setCheckingAvailability] = useState(false);
+	const liveAvailabilityEnabled = process.env.NEXT_PUBLIC_AVAILABILITY_ENABLED === "true";
 
 	const checkOutMin = checkIn ? getNextDay(checkIn) : (today ? getNextDay(today) : undefined);
 
@@ -36,6 +64,8 @@ export default function BookingSection() {
 
 	const handleCheckInChange = (e: React.ChangeEvent<HTMLInputElement>) => {
 		const newCheckIn = e.target.value;
+		setAvailability(null);
+		setAvailabilityError("");
 		setCheckIn(newCheckIn);
 
 		const currentToday = getTodayDateString();
@@ -49,6 +79,36 @@ export default function BookingSection() {
 			if (checkOut && checkOut < defaultNext) {
 				setCheckOut(defaultNext);
 			}
+		}
+	};
+
+	const checkAvailability = async () => {
+		if (!checkIn || !checkOut || checkOut <= checkIn) {
+			setAvailabilityError("Choose a check-in and a later check-out date.");
+			setAvailability(null);
+			return;
+		}
+		setCheckingAvailability(true);
+		setAvailability(null);
+		setAvailabilityError("");
+		try {
+			const query = new URLSearchParams({ checkIn, checkOut });
+			const response = await fetch(`/api/public/availability?${query}`, { cache: "no-store" });
+			if (!response.ok) {
+				setAvailabilityError(
+					response.status === 400
+						? "Please check your stay dates."
+						: "Live availability is currently unavailable. You can still send an enquiry."
+				);
+				return;
+			}
+			const data = (await response.json()) as LiveAvailability;
+			if (!Array.isArray(data.rooms)) throw new Error("Invalid availability response");
+			setAvailability(data);
+		} catch {
+			setAvailabilityError("Unable to check live availability right now. Please enquire directly.");
+		} finally {
+			setCheckingAvailability(false);
 		}
 	};
 
@@ -91,7 +151,7 @@ export default function BookingSection() {
 							aria-label="Check-out date"
 							min={checkOutMin}
 							value={checkOut}
-							onChange={(e) => setCheckOut(e.target.value)}
+							onChange={(e) => { setCheckOut(e.target.value); setAvailability(null); setAvailabilityError(""); }}
 						/>
 					</label>
 
@@ -113,6 +173,16 @@ export default function BookingSection() {
 					</label>
 
 					<div className="booking-actions">
+{liveAvailabilityEnabled && (
+						<button type="button"
+							className="btn-explore-cta"
+							disabled={checkingAvailability || !checkIn || !checkOut}
+							onClick={checkAvailability}
+							id="check-live-availability">
+							<span>{checkingAvailability ? "Checking rooms…" : "Check Live Availability"}</span>
+							<span aria-hidden="true">↗</span>
+						</button>
+						)}
 						<button
 							type="button"
 							className="btn-enquire-cta"
@@ -130,8 +200,41 @@ export default function BookingSection() {
 					</div>
 				</div>
 
+				<div aria-live="polite" className="mx-auto max-w-5xl px-4">
+					{availabilityError && (
+						<p role="status" className="my-3 text-sm text-[#825b30]">{availabilityError}</p>
+					)}
+					{availability && (
+						<div className="my-4 rounded-xl border border-[#cdd7ca] bg-[#f7f8f4] p-4 text-[#263c32]">
+							<p className="font-semibold">Rooms available for your selected dates</p>
+							<ul className="mt-3 grid gap-2 sm:grid-cols-2">
+								{availability.rooms.map((room) => (
+									<li key={room.code} className="flex justify-between rounded-lg bg-white p-3 text-sm">
+										<span>{room.name}</span>
+										<strong>{room.availableUnits > 0 ? `${room.availableUnits} available` : "Sold out"}</strong>
+									</li>
+								))}
+							</ul>
+							{availability.paymentTerms && (
+								<div className="mt-4 rounded-lg border border-[#ded8cb] bg-white p-3 text-sm">
+									<p className="font-semibold">Your booking payment choices</p>
+									{availability.paymentTerms.choice === "ADVANCE_OR_FULL" ? (
+										<p className="mt-1">For a check-in at least 3 calendar days away, choose full payment or pay an {availability.paymentTerms.advancePercent}% advance, with the remaining {availability.paymentTerms.remainingPercent}% payable at check-in.</p>
+									) : (
+										<p className="mt-1">Full payment is required to confirm a booking for these dates. An advance-only option is not available.</p>
+									)}
+									<p className="mt-2 text-xs text-[#68746b]">Submitting an enquiry does not reserve a room. Online booking confirmation will be available only after secure checkout and verified payment are enabled.</p>
+								</div>
+							)}
+							<p className="mt-3 text-xs text-[#68746b]">
+								Availability may change before confirmation. This check does not reserve a room or confirm payment.
+								 Enquire directly to request a booking.
+							</p>
+						</div>
+					)}
+				</div>
 				<p className="booking-note">
-					Direct reservation enquiries. Your stay is confirmed directly by La Vivante Homestay upon review.
+					Enquire without a commitment. A room is reserved only when you complete the confirmed booking process and the required payment is verified.
 				</p>
 			</section>
 

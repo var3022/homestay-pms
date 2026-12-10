@@ -254,6 +254,42 @@ class ReservationInventoryConcurrencyIntegrationTest {
     }
 
     @Test
+    @DisplayName("Sequential bookings do not falsely sell out the same two-room inventory")
+    void sequentialReservationsAllowAvailableWholeStayWithoutOverbooking() {
+        Property property = createProperty("SEQUENTIAL");
+        RoomType type = createRoomType(property.getId(), "DLX");
+        createRoom(property.getId(), type.getId(), "101");
+        createRoom(property.getId(), type.getId(), "102");
+        Guest guest = createGuestForProperties("Sequential Guest", property.getId());
+
+        // Prior stays never occupy the property on the same night.
+        reservationService.createReservation(buildCreateRequest(
+                property.getId(), guest.getId(),
+                LocalDate.of(2027, 1, 1), LocalDate.of(2027, 1, 3),
+                List.of(type.getId())));
+        reservationService.createReservation(buildCreateRequest(
+                property.getId(), guest.getId(),
+                LocalDate.of(2027, 1, 3), LocalDate.of(2027, 1, 5),
+                List.of(type.getId())));
+
+        // An aggregate SUM of all reservations intersecting Jan 1-5 is 2,
+        // but the maximum occupancy on any night is only 1.
+        var third = reservationService.createReservation(buildCreateRequest(
+                property.getId(), guest.getId(),
+                LocalDate.of(2027, 1, 1), LocalDate.of(2027, 1, 5),
+                List.of(type.getId())));
+        assertThat(third.getId()).isNotNull();
+
+        var intervals = reservationRoomRepository.findActiveDemandIntervals(
+                property.getId(), type.getId(),
+                List.of(ReservationStatus.PENDING, ReservationStatus.CONFIRMED,
+                        ReservationStatus.CHECKED_IN));
+        assertThat(com.homestay.pms_backend.service.RoomInventoryCalculator.maxOverlappingUnits(
+                intervals, LocalDate.of(2027, 1, 1), LocalDate.of(2027, 1, 5)))
+                .isEqualTo(2);
+    }
+
+    @Test
     @DisplayName("Scenario A: 2 simultaneous DIRECT creations for capacity=1 never overbook across 10 trials")
     void scenarioA_twoCreationsCapacityOne() throws Exception {
         LocalDate from = LocalDate.of(2026, 12, 10);

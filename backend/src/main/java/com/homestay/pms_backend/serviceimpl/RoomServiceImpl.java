@@ -16,6 +16,7 @@ import com.homestay.pms_backend.exception.ResourceNotFoundException;
 import com.homestay.pms_backend.mapper.RoomMapper;
 import com.homestay.pms_backend.repository.PropertyRepository;
 import com.homestay.pms_backend.repository.ReservationRoomRepository;
+import com.homestay.pms_backend.repository.PublicBookingHoldRepository;
 import com.homestay.pms_backend.repository.RoomAssignmentRepository;
 import com.homestay.pms_backend.repository.RoomRepository;
 import com.homestay.pms_backend.repository.RoomTypeRepository;
@@ -23,6 +24,8 @@ import com.homestay.pms_backend.service.RoomService;
 import jakarta.persistence.EntityManager;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.beans.factory.annotation.Autowired;
+import java.time.Instant;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
@@ -43,6 +46,13 @@ public class RoomServiceImpl implements RoomService {
     private final ReservationRoomRepository reservationRoomRepository;
     private final EntityManager entityManager;
     private final RoomMapper roomMapper;
+    private PublicBookingHoldRepository bookingHoldRepository;
+
+    @Autowired(required = false)
+    public void setBookingHoldRepository(PublicBookingHoldRepository repository) {
+        this.bookingHoldRepository = repository;
+    }
+
 
     @Override
     public RoomResponse createRoom(RoomCreateRequest request) {
@@ -340,14 +350,21 @@ public class RoomServiceImpl implements RoomService {
                 RoomStatus.OUT_OF_SERVICE);
         long remainingSellable = Math.max(currentSellable - 1, 0L);
 
-        List<Object[]> intervals = reservationRoomRepository.findActiveDemandIntervals(
-                propertyId,
-                roomType.getId(),
-                List.of(
-                        ReservationStatus.PENDING,
-                        ReservationStatus.CONFIRMED,
-                        ReservationStatus.CHECKED_IN
-                ));
+        List<Object[]> intervals = new ArrayList<>(
+                reservationRoomRepository.findActiveDemandIntervals(
+                        propertyId,
+                        roomType.getId(),
+                        List.of(
+                                ReservationStatus.PENDING,
+                                ReservationStatus.CONFIRMED,
+                                ReservationStatus.CHECKED_IN
+                        )));
+        // Active temporary holds are inventory promises, just like pending
+        // reservations, and must block staff capacity reductions.
+        if (bookingHoldRepository != null) {
+            intervals.addAll(bookingHoldRepository.findActiveDemandIntervals(
+                    propertyId, roomType.getId(), Instant.now()));
+        }
 
         if (intervals.isEmpty()) {
             return;
