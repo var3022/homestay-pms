@@ -1450,21 +1450,20 @@ public class FinanceBankReconciliationSessionServiceImpl implements FinanceBankR
     }
 
     private void appendAuditEvent(UUID propertyId, String eventType, UUID aggregateId, String actor, String payload) {
-        jdbcTemplate.update(
-                """
-                INSERT INTO finance_audit_events
-                    (property_id, event_type, aggregate_type, aggregate_id, payload, performed_by)
-                VALUES
-                    (:propertyId, :eventType, 'BANK_RECONCILIATION_SESSION', :aggregateId, CAST(:payload AS jsonb), :performedBy)
-                """,
-                new MapSqlParameterSource()
-                        .addValue("propertyId", propertyId)
-                        .addValue("eventType", eventType)
-                        .addValue("aggregateId", aggregateId)
-                        .addValue("payload", payload)
-                        .addValue("performedBy", actor)
+        // V32 performs validation and writes the audit row as its database owner,
+        // without granting pms_app unrestricted INSERT on finance_audit_events.
+        jdbcTemplate.getJdbcTemplate().queryForObject(
+                "SELECT fn_record_reconciliation_draft_audit(?::UUID, ?, ?, ?::UUID, CAST(? AS jsonb), ?)",
+                Object.class,
+                propertyId,
+                eventType,
+                "BANK_RECONCILIATION_SESSION",
+                aggregateId,
+                payload,
+                actor
         );
     }
+
 
     private String normalizeIdempotencyKey(String raw) {
         String trimmed = normalizeOptional(raw);
