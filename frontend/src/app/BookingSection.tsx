@@ -14,10 +14,19 @@ type RoomAvailability = {
   availableUnits: number;
 };
 
+type BookingPaymentTerms = {
+  choice: "FULL_ONLY" | "ADVANCE_OR_FULL";
+  advancePercent: number;
+  remainingPercent: number;
+  daysUntilCheckIn: number;
+  paymentRequiredForConfirmation: boolean;
+};
+
 type LiveAvailability = {
   checkIn: string;
   checkOut: string;
   instantBookingEnabled: boolean;
+  paymentTerms: BookingPaymentTerms;
   rooms: RoomAvailability[];
 };
 
@@ -206,6 +215,17 @@ export default function BookingSection() {
 									</li>
 								))}
 							</ul>
+							{availability.paymentTerms && (
+								<div className="mt-4 rounded-lg border border-[#ded8cb] bg-white p-3 text-sm">
+									<p className="font-semibold">Your booking payment choices</p>
+									{availability.paymentTerms.choice === "ADVANCE_OR_FULL" ? (
+										<p className="mt-1">For a check-in at least 3 calendar days away, choose full payment or pay an {availability.paymentTerms.advancePercent}% advance, with the remaining {availability.paymentTerms.remainingPercent}% payable at check-in.</p>
+									) : (
+										<p className="mt-1">Full payment is required to confirm a booking for these dates. An advance-only option is not available.</p>
+									)}
+									<p className="mt-2 text-xs text-[#68746b]">Submitting an enquiry does not reserve a room. Online booking confirmation will be available only after secure checkout and verified payment are enabled.</p>
+								</div>
+							)}
 							<p className="mt-3 text-xs text-[#68746b]">
 								Availability may change before confirmation. This check does not reserve a room or confirm payment.
 								 Enquire directly to request a booking.
@@ -214,7 +234,7 @@ export default function BookingSection() {
 					)}
 				</div>
 				<p className="booking-note">
-					Direct reservation enquiries. Your stay is confirmed directly by La Vivante Homestay upon review.
+					Enquire without a commitment. A room is reserved only when you complete the confirmed booking process and the required payment is verified.
 				</p>
 			</section>
 
