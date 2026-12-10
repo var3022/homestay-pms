@@ -4,6 +4,7 @@ import http from "node:http";
 import { GET as getRefundEvidence } from "../src/app/api/properties/[propertyId]/finance/refund-requests/route.ts";
 import { POST as requestRefund } from "../src/app/api/properties/[propertyId]/finance/refund-requests/advance/route.ts";
 import { POST as reviewRefund } from "../src/app/api/properties/[propertyId]/finance/refund-requests/[requestId]/review/route.ts";
+import { POST as recordVerifiedPayout } from "../src/app/api/properties/[propertyId]/finance/refund-requests/[requestId]/verified-payout/route.ts";
 
 import { encryptSession } from "../src/lib/auth/session.ts";
 import { getSessionCookieName } from "../src/lib/auth/cookies.ts";
@@ -129,5 +130,35 @@ describe("Finance refund evidence proxy remains read-only and property-scoped", 
     assert.equal(posted.status, 200);
     assert.equal(lastUrl, `/api/v1/properties/${PROP}/finance/refund-requests/advance`);
     assert.equal(authHeader, "Bearer refund-audit-session-token");
+  });
+
+  it("verified payout proxy denies unauthenticated and cross-origin posting and preserves reviewer scope", async () => {
+    const requestId = "33333333-3333-4333-8333-333333333333";
+    const payoutUrl = url + "/" + requestId + "/verified-payout";
+    const ctxReview = { params: Promise.resolve({ propertyId: PROP, requestId }) };
+    const noSession = await recordVerifiedPayout(new Request(payoutUrl, {
+      method: "POST", body: "{}",
+    }), ctxReview);
+    assert.equal(noSession.status, 401);
+    const ck = await cookie();
+    const invalid = await recordVerifiedPayout(new Request(payoutUrl, {
+      method: "POST", headers: { cookie: ck, origin: "http://localhost:3000" },
+      body: "{}",
+    }), { params: Promise.resolve({ propertyId: PROP, requestId: "bad-id" }) });
+    assert.equal(invalid.status, 400);
+    const csrf = await recordVerifiedPayout(new Request(payoutUrl, {
+      method: "POST", headers: { cookie: ck, origin: "https://malicious.example" },
+      body: "{}",
+    }), ctxReview);
+    assert.equal(csrf.status, 403);
+    status = 403;
+    const denied = await recordVerifiedPayout(new Request(payoutUrl, {
+      method: "POST", headers: { cookie: ck, origin: "http://localhost:3000",
+        "Content-Type": "application/json" },
+      body: JSON.stringify({ bankDebitVerified: true }),
+    }), ctxReview);
+    assert.equal(denied.status, 403);
+    assert.equal(lastUrl, `/api/v1/properties/${PROP}/finance/refund-requests/${requestId}/verified-payout`);
+    status = 200;
   });
 });
