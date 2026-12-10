@@ -100,10 +100,11 @@ export default function ManualFinanceEntryPage() {
   }, [loadRegisters, router]);
 
   function clearPostingState() {
-    setPostingKey(null);
-    setUncertain(false);
+    // Once a request has uncertain status, retain its original idempotency key.
+    // Editing a field must never generate a new posting identity until staff verify the ledger.
+    if (!uncertain) setPostingKey(null);
     setResult(null);
-    setError(null);
+    if (!uncertain) setError(null);
   }
 
   async function register(resource: "owners" | "vendors", name: string) {
