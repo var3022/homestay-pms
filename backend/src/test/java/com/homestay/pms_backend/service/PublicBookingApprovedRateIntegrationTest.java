@@ -2,6 +2,10 @@ package com.homestay.pms_backend.service;
 
 import com.homestay.pms_backend.entity.Property;
 import com.homestay.pms_backend.entity.RoomType;
+import com.homestay.pms_backend.entity.Room;
+import com.homestay.pms_backend.enums.RoomStatus;
+import com.homestay.pms_backend.enums.HousekeepingStatus;
+import com.homestay.pms_backend.repository.RoomRepository;
 import com.homestay.pms_backend.enums.RoomTypeCategory;
 import com.homestay.pms_backend.repository.PropertyRepository;
 import com.homestay.pms_backend.repository.RoomTypeRepository;
@@ -31,6 +35,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class PublicBookingApprovedRateIntegrationTest {
     @Autowired private PublicBookingApprovedRateService rates;
     @Autowired private PublicBookingApprovedQuoteService quotes;
+    @Autowired private PublicBookingCheckoutPreparationService checkouts;
+    @Autowired private PublicBookingHoldService holdService;
+    @Autowired private RoomRepository rooms;
     @Autowired private PublicBookingQuoteSigner quoteSigner;
     @Autowired private PropertyRepository properties;
     @Autowired private RoomTypeRepository types;
@@ -70,6 +77,16 @@ class PublicBookingApprovedRateIntegrationTest {
         type.setMaxOccupancy(3);
         type.setActive(true);
         roomType = types.saveAndFlush(type).getId();
+        Room physical = new Room();
+        physical.setPropertyId(property);
+        physical.setRoomTypeId(roomType);
+        physical.setRoomNumber("RATES-01");
+        physical.setBaseOccupancy(2);
+        physical.setMaxOccupancy(3);
+        physical.setActive(true);
+        physical.setStatus(RoomStatus.AVAILABLE);
+        physical.setHousekeepingStatus(HousekeepingStatus.CLEAN);
+        rooms.saveAndFlush(physical);
     }
 
     private void approveNight(LocalDate night, String nightlyRate, String taxRate) {
@@ -97,6 +114,8 @@ class PublicBookingApprovedRateIntegrationTest {
             } finally {
                 admin.execute("ALTER TABLE public_booking_nightly_tariffs ENABLE TRIGGER trg_approved_booking_tariff_guard");
             }
+            admin.update("DELETE FROM public_booking_holds WHERE property_id = ?", property);
+            rooms.deleteAll(rooms.findByPropertyId(property));
             types.deleteAll(types.findByPropertyId(property));
             properties.deleteById(property);
         }
@@ -138,6 +157,33 @@ class PublicBookingApprovedRateIntegrationTest {
         assertThat(verified.guests()).isEqualTo(3);
         assertThat(verified.packageCode()).isEqualTo("ROOM_ONLY");
         assertThat(quote.expiresAt()).isAfter(java.time.Instant.now());
+    }
+
+    @Test
+    void approvedNightlyPricesAndThirtyPercentDepositAcquireSingleRoomAtomically() {
+        LocalDate start = LocalDate.of(2027, 1, 3);
+        approveNight(start, "1000.00", "5.000");
+        approveNight(start.plusDays(1), "1500.00", "0.000");
+        var checkout = checkouts.prepare(property, roomType, "ROOM_ONLY",
+                start, start.plusDays(2), 3, 1,
+                PublicBookingPaymentAmounts.Selection.ADVANCE);
+
+        var verified = quoteSigner.verify(checkout.signedQuote(), property);
+        assertThat(verified.total()).isEqualByComparingTo("2960.00");
+        assertThat(checkout.payment().payableNow()).isEqualByComparingTo("888.00");
+        assertThat(checkout.payment().payableAfterCheckIn()).isEqualByComparingTo("2072.00");
+        assertThat(checkout.holdId()).isNotNull();
+
+        // A new quote is not an idempotent replay. Last-room stock blocks it.
+        assertThatThrownBy(() -> checkouts.prepare(property, roomType, "ROOM_ONLY",
+                start, start.plusDays(2), 3, 1,
+                PublicBookingPaymentAmounts.Selection.FULL))
+                .isInstanceOf(com.homestay.pms_backend.exception.BusinessValidationException.class);
+        holdService.release(checkout.signedQuote(), property);
+        assertThat(checkouts.prepare(property, roomType, "ROOM_ONLY",
+                start, start.plusDays(2), 3, 1,
+                PublicBookingPaymentAmounts.Selection.FULL)
+                .payment().payableNow()).isEqualByComparingTo("2960.00");
     }
 
     @Test
