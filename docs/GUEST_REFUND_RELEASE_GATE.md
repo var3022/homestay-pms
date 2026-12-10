@@ -6,6 +6,22 @@ The existing receipt paths post advance money to Guest Advance Liability (2100),
 settled Guest AR is credited to Receivables (1100). Reversals must preserve this
 difference. Cancelling a reservation is NOT sufficient to pay out a refund.
 
+## V44 independent review evidence — non-executable
+
+- V44 adds append-only `guest_refund_review_decisions` with at most one
+  `APPROVED` or `REJECTED` decision per original request and property.
+- A database trigger validates an active, unlocked reviewer holding
+  `PROPERTY_ADMIN` on the request property or global `SUPER_ADMIN`.
+  It also refuses self-review, unknown/non-UUID request authors, and
+  review requests not in the pending state.
+- The evidence table is **read-only to the runtime application role** and
+  does not change the request status, hold any balance, approve a gateway
+  operation, issue a payment, or post an accounting reversal.
+- These records alone cannot authorize a refund; final authenticated API
+  integration must enforce property-scoped permissions and transaction locking.
+- CI must verify the V44 schema, unique decision constraint, review trigger
+  and read-only runtime permissions on a disposable database.
+
 ## V43 schema checkpoint — non-executable
 
 - V43 creates `guest_refund_requests`, an append-only evidence table containing property,
