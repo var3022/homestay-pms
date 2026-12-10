@@ -3,6 +3,7 @@ on:
   push:
     branches:
       - integration/v38-disposable-validation
+      - feature/finance-supplier-payment-ui
   workflow_dispatch:
 
 permissions:
