@@ -1,0 +1,32 @@
+name: Guest Refund Safety Foundation
+on:
+  push:
+    branches:
+      - feature/guest-refund-safety-foundation
+  pull_request:
+    paths:
+      - 'backend/src/main/java/com/homestay/pms_backend/service/GuestRefundEligibility.java'
+      - 'backend/src/test/java/com/homestay/pms_backend/service/GuestRefundEligibilityTest.java'
+      - '.github/workflows/refund-safety-unit.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  refund-unit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+          cache-dependency-path: backend/pom.xml
+      - name: Compile and test refund bounds without production database
+        working-directory: backend
+        run: mvn -B -ntp '-Dtest=GuestRefundEligibilityTest' test
