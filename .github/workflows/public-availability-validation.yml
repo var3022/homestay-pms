@@ -23,4 +23,4 @@ jobs:
           java-version: "21"
           cache: maven
           cache-dependency-path: backend/pom.xml
-      - run: mvn -B -ntp '-Dtest=PublicAvailabilityControllerTest,PublicBookingPaymentPolicyTest,PublicBookingPaymentAmountsTest,PublicBookingQuoteSignerTest,PublicBookingRateEngineTest,PublicBookingApprovedRateServiceTest,PublicBookingApprovedQuoteServiceTest,PublicBookingCheckoutPreparationServiceTest,PublicBookingQuoteFactoryTest,PublicBookingHoldServiceTest,ReservationServiceImplTest,ReservationRoomServiceImplTest' test
+      - run: mvn -B -ntp '-Dtest=PublicAvailabilityControllerTest,PublicBookingPaymentPolicyTest,PublicBookingPaymentAmountsTest,PublicBookingQuoteSignerTest,PublicBookingRateEngineTest,PublicBookingApprovedRateServiceTest,PublicBookingApprovedQuoteServiceTest,PublicBookingCheckoutPreparationServiceTest,PublicBookingCheckoutCancellationServiceTest,PublicBookingQuoteFactoryTest,PublicBookingHoldServiceTest,ReservationServiceImplTest,ReservationRoomServiceImplTest' test

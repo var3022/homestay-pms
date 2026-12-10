@@ -220,6 +220,21 @@ arriving after a hold expires. Do not expose this service via public HTTP
 until rate approvals, guest consent/abuse controls and payment callbacks
 are implemented and production-like failure tests pass.
 
+## V37 internal checkout abandonment
+
+Cancellation now requires a verified, unexpired signed quote, the exact
+property-scoped hashed idempotency key and matching persisted hold. Under one
+transaction, it serializes on the room-type row, locks session then hold,
+marks the hold RELEASED and the durable session CANCELLED. A repeated
+cancellation is a no-op; a mismatched key or quote is rejected. The same key
+can never create a fresh hold after cancellation, while a new key can
+acquire the newly freed inventory. SQL V37 preserves the original quote
+and financial snapshot for audit.
+
+This **does not** cancel any real confirmed reservation or refund any
+payment. No public endpoint is exposed. Booking confirmation and payment
+callback handling remain blocked.
+
 ## Remaining tasks for genuine instant booking
 
 1. **Authoritative server-side rates:** effective-date tariff and package

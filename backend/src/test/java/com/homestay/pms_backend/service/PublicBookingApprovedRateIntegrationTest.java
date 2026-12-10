@@ -37,6 +37,7 @@ class PublicBookingApprovedRateIntegrationTest {
     @Autowired private PublicBookingApprovedQuoteService quotes;
     @Autowired private PublicBookingCheckoutPreparationService checkouts;
     @Autowired private PublicBookingIdempotentCheckoutService idempotent;
+    @Autowired private PublicBookingCheckoutCancellationService cancellation;
     @Autowired private PublicBookingHoldService holdService;
     @Autowired private RoomRepository rooms;
     @Autowired private PublicBookingQuoteSigner quoteSigner;
@@ -247,6 +248,47 @@ class PublicBookingApprovedRateIntegrationTest {
         assertThat(appJdbc.queryForObject(
                 "SELECT count(*) FROM public_booking_checkout_sessions WHERE property_id = ?",
                 Integer.class, property)).isEqualTo(1);
+    }
+
+    @Test
+    void abandonCheckoutReleasesRoomAndNeverReactivatesSameSession() {
+        LocalDate start = LocalDate.of(2027, 1, 3);
+        approveNight(start, "1500.00", "0.000");
+        String key = "cancel-idempotency-integration-2026";
+        var checkout = idempotent.prepare(property, roomType, "ROOM_ONLY",
+                start, start.plusDays(1), 2, 1,
+                PublicBookingPaymentAmounts.Selection.FULL, key);
+
+        assertThat(cancellation.cancel(property, key, checkout.signedQuote())).isTrue();
+        assertThat(cancellation.cancel(property, key, checkout.signedQuote())).isFalse();
+        assertThat(appJdbc.queryForObject(
+                "SELECT status FROM public_booking_checkout_sessions WHERE property_id = ?",
+                String.class, property)).isEqualTo("CANCELLED");
+        assertThat(appJdbc.queryForObject(
+                "SELECT status FROM public_booking_holds WHERE id = ?",
+                String.class, checkout.holdId())).isEqualTo("RELEASED");
+        assertThatThrownBy(() -> idempotent.prepare(property, roomType,
+                "ROOM_ONLY", start, start.plusDays(1), 2, 1,
+                PublicBookingPaymentAmounts.Selection.FULL, key))
+                .isInstanceOf(com.homestay.pms_backend.exception.BusinessValidationException.class);
+        var second = idempotent.prepare(property, roomType, "ROOM_ONLY",
+                start, start.plusDays(1), 2, 1,
+                PublicBookingPaymentAmounts.Selection.FULL, "replacement-cancel-key-2026");
+        assertThat(second.holdId()).isNotEqualTo(checkout.holdId());
+    }
+
+    @Test
+    void wrongCancellationKeyCannotReleaseAnotherCheckoutHold() {
+        LocalDate start = LocalDate.of(2027, 1, 3);
+        approveNight(start, "1500.00", "0.000");
+        var first = idempotent.prepare(property, roomType, "ROOM_ONLY",
+                start, start.plusDays(1), 2, 1,
+                PublicBookingPaymentAmounts.Selection.FULL, "proper-cancellation-key-2026");
+        assertThatThrownBy(() -> cancellation.cancel(property,
+                "some-other-cancel-key-2026", first.signedQuote()))
+                .isInstanceOf(com.homestay.pms_backend.exception.BusinessValidationException.class);
+        assertThat(appJdbc.queryForObject("SELECT status FROM public_booking_holds WHERE id = ?",
+                String.class, first.holdId())).isEqualTo("ACTIVE");
     }
 
     @Test
