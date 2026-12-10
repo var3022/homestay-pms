@@ -39,3 +39,24 @@ CREATE INDEX idx_booking_tariffs_lookup
 REVOKE ALL ON public_booking_nightly_tariffs FROM PUBLIC, pms_app, pms_auth,
     pms_finance_admin, pms_recon;
 GRANT SELECT ON public_booking_nightly_tariffs TO pms_app;
+
+-- Historical approved tariffs are immutable to preserve quote audit evidence.
+-- Corrections must be made as newly approved tariff rows for future nights,
+-- not by silently rewriting a previously approved record.
+CREATE FUNCTION fn_guard_approved_booking_tariff()
+RETURNS TRIGGER LANGUAGE plpgsql SET search_path = public, pg_temp AS $$
+BEGIN
+    IF TG_OP = 'DELETE' AND OLD.status = 'APPROVED' THEN
+        RAISE EXCEPTION 'Approved booking tariffs are immutable' USING ERRCODE='PMS01';
+    END IF;
+    IF TG_OP = 'UPDATE' AND OLD.status = 'APPROVED' THEN
+        RAISE EXCEPTION 'Approved booking tariffs are immutable' USING ERRCODE='PMS01';
+    END IF;
+    RETURN CASE WHEN TG_OP = 'DELETE' THEN OLD ELSE NEW END;
+END;
+$$;
+CREATE TRIGGER trg_approved_booking_tariff_guard
+BEFORE UPDATE OR DELETE ON public_booking_nightly_tariffs
+FOR EACH ROW EXECUTE FUNCTION fn_guard_approved_booking_tariff();
+REVOKE ALL ON FUNCTION fn_guard_approved_booking_tariff() FROM PUBLIC, pms_app,
+    pms_auth, pms_finance_admin, pms_recon;
