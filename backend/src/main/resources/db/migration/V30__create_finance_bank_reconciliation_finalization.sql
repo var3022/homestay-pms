@@ -709,6 +709,13 @@ DECLARE
     v_new_oi_id UUID;
     v_audit_payload JSONB;
 BEGIN
+    -- Only the dedicated, independently credentialed finalization connection may
+    -- invoke this SECURITY DEFINER routine. A forged actor supplied via pms_app SQL
+    -- must never be sufficient to finalize a financial period.
+    IF SESSION_USER <> 'pms_recon' THEN
+        RAISE EXCEPTION 'Reconciliation finalization requires the dedicated database role'
+            USING ERRCODE = '42501';
+    END IF;
     v_idem := btrim(COALESCE(p_idempotency_key, ''));
     IF char_length(v_idem) = 0 OR char_length(v_idem) > 128 THEN
         RAISE EXCEPTION 'Valid finalization idempotency key is required' USING ERRCODE = 'PMS01';
@@ -1159,5 +1166,8 @@ BEGIN
 END;
 $$;
 
-REVOKE ALL ON FUNCTION fn_finalize_bank_reconciliation_session(UUID, UUID, UUID, VARCHAR, VARCHAR) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION fn_finalize_bank_reconciliation_session(UUID, UUID, UUID, VARCHAR, VARCHAR) TO pms_app;
+-- pms_app intentionally has no execution path; this closes the direct-SQL bypass.
+REVOKE ALL ON FUNCTION fn_finalize_bank_reconciliation_session(UUID, UUID, UUID, VARCHAR, VARCHAR)
+    FROM PUBLIC, pms_app, pms_auth, pms_finance_admin;
+GRANT EXECUTE ON FUNCTION fn_finalize_bank_reconciliation_session(UUID, UUID, UUID, VARCHAR, VARCHAR)
+    TO pms_recon;
