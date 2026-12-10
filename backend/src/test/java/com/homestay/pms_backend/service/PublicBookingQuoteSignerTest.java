@@ -91,7 +91,7 @@ class PublicBookingQuoteSignerTest {
     @Test
     void rejectsTamperedPackageAndGuestCount() {
         String token = signer.sign(quote(NOW.plusSeconds(600)));
-        String[] parts = token.split("\\\\.");
+        String[] parts = token.split("\\.");
         String contents = new String(Base64.getUrlDecoder().decode(parts[0]), StandardCharsets.UTF_8);
         String changedPackage = contents.replace("ROOM_ONLY", "FULL_BOARD");
         String changedGuests = contents.replace("|2|ROOM_ONLY|", "|3|ROOM_ONLY|");
