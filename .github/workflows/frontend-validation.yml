@@ -27,3 +27,27 @@ jobs:
       - run: npm run lint
       - run: npm test
       - run: npm run build
+      - name: Smoke-test production website routes
+        run: |
+          set -euo pipefail
+          npm run start -- --hostname 127.0.0.1 --port 3137 > /tmp/la-vivante-next.log 2>&1 &
+          APP_PID=$!
+          trap 'kill $APP_PID 2>/dev/null || true' EXIT
+          READY=0
+          for attempt in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:3137/ -o /tmp/la-vivante-home.html; then
+              READY=1
+              break
+            fi
+            sleep 2
+          done
+          if [ "$READY" -ne 1 ]; then
+            cat /tmp/la-vivante-next.log
+            exit 1
+          fi
+          curl -fsS http://127.0.0.1:3137/rooms -o /tmp/la-vivante-rooms.html
+          curl -fsS http://127.0.0.1:3137/contact -o /tmp/la-vivante-contact.html
+          grep -qi "La Vivante Homestay" /tmp/la-vivante-home.html
+          grep -qi "La Vivante Homestay" /tmp/la-vivante-rooms.html
+          grep -qi "La Vivante Homestay" /tmp/la-vivante-contact.html
+
