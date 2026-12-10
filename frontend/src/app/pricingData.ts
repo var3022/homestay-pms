@@ -915,8 +915,8 @@ export const PACKAGES: PackageOption[] = [
     extraPersonCharge: 500,
     description: "Essential stay for budget-conscious travellers seeking simple comfort.",
     prices: {
-      standard: { original: 1500, discounted: 990 },
-      deluxe: { original: 2000, discounted: 1490 },
+      standard: { original: 1600, discounted: 1290 },
+      deluxe: { original: 2000, discounted: 1590 },
       premier: { original: 2500, discounted: 1990 },
       "premier-balcony": { original: 3000, discounted: 2490 },
       family: { original: 5000, discounted: 4490 },
