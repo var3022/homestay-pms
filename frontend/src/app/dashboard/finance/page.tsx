@@ -394,6 +394,12 @@ export default function FinanceDashboardPage() {
                 Finance Overview
               </Link>
               <Link
+                href="/dashboard/finance/manual-entry"
+                className="rounded-lg px-3 py-2 text-xs text-[#59675e] hover:bg-[#f3f5f1]"
+              >
+                Record Transactions
+              </Link>
+              <Link
                 href="/dashboard/finance/profit-loss"
                 className="rounded-lg px-3 py-2 text-xs text-[#59675e] hover:bg-[#f3f5f1]"
               >
