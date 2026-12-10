@@ -20,7 +20,7 @@ type Summary = {
 function inrPaise(value: string): bigint | null {
   if (!/^(?:0|[1-9]\\d{0,11})(?:\\.\\d{1,2})?$/.test(value)) return null;
   const [whole, decimal = ""] = value.split(".");
-  return BigInt(whole) * 100n + BigInt(decimal.padEnd(2, "0"));
+  return BigInt(whole) * BigInt(100) + BigInt(decimal.padEnd(2, "0"));
 }
 
 function indiaToday(): string {
@@ -118,7 +118,7 @@ export default function SupplierPaymentsPage() {
     setResult(null);
     const requested = inrPaise(amount);
     const outstanding = inrPaise(String(summary.outstandingPayable));
-    if (requested === null || outstanding === null || requested <= 0n || requested > outstanding) {
+    if (requested === null || outstanding === null || requested <= BigInt(0) || requested > outstanding) {
       setError("Payment must be positive and cannot exceed the verified outstanding bill balance.");
       return;
     }
@@ -212,7 +212,7 @@ export default function SupplierPaymentsPage() {
                   {method === "BANK_PAYMENT" && <label className="space-y-1 text-sm sm:col-span-2">Bank reference<input required className={inputClass} value={externalReference} disabled={posting || uncertain} maxLength={128} onChange={(e) => setExternalReference(e.target.value)} /></label>}
                   <label className="space-y-1 text-sm sm:col-span-2">Verification notes<textarea required className={inputClass} value={verificationNotes} disabled={posting || uncertain} onChange={(e) => setVerificationNotes(e.target.value)} maxLength={500} /></label>
                   <label className="flex items-start gap-2 text-sm sm:col-span-2"><input type="checkbox" className="mt-1" checked={verified} disabled={posting || uncertain} onChange={(e) => setVerified(e.target.checked)} /><span>I independently verified that this {method === "BANK_PAYMENT" ? "bank debit has occurred" : "cash has been physically paid"}. This is not merely a payment instruction.</span></label>
-                  <button type="submit" disabled={posting || uncertain || !verified || (inrPaise(String(summary.outstandingPayable)) ?? 0n) <= 0n} className="rounded-lg bg-[#294638] px-5 py-3 text-sm font-semibold text-white disabled:opacity-40 sm:col-span-2">{posting ? "Recording…" : "Record verified supplier payment"}</button>
+                  <button type="submit" disabled={posting || uncertain || !verified || (inrPaise(String(summary.outstandingPayable)) ?? BigInt(0)) <= BigInt(0)} className="rounded-lg bg-[#294638] px-5 py-3 text-sm font-semibold text-white disabled:opacity-40 sm:col-span-2">{posting ? "Recording…" : "Record verified supplier payment"}</button>
                 </form>
               </>
             )}
