@@ -63,6 +63,7 @@ export default function ManualFinanceEntryPage() {
   const [externalReference, setExternalReference] = useState("");
   const [verificationNotes, setVerificationNotes] = useState("");
   const [nonCapitalConfirmed, setNonCapitalConfirmed] = useState(false);
+  const [receiptVerified, setReceiptVerified] = useState(false);
   const [classificationRationale, setClassificationRationale] = useState("");
 
   const loadRegisters = useCallback(async (id: string) => {
@@ -137,6 +138,8 @@ export default function ManualFinanceEntryPage() {
     if (!hasPositiveAmount(amount)) { setError("Enter a positive INR amount with at most two decimal places."); return; }
     if (!accountingDate || !transactionDate) { setError("Both transaction and accounting dates are required."); return; }
     if (mode === "capital" && !ownerId) { setError("Select a registered property owner."); return; }
+    if (mode === "capital" && !receiptVerified) { setError("You must personally verify the cash receipt or bank credit before posting."); return; }
+    if (mode === "expense" && paymentType !== "VENDOR_BILL_UNPAID" && !receiptVerified) { setError("Confirm the cash or bank payment was made before posting a paid expense."); return; }
     if (mode === "expense" && (!description.trim() || !evidenceReference.trim())) {
       setError("Expense description and evidence reference are required."); return;
     }
@@ -160,8 +163,8 @@ export default function ManualFinanceEntryPage() {
         ownerId, contributionMethod: method, amount, currency: "INR",
         transactionDate, accountingDate,
         externalReference: method === "BANK_CONTRIBUTION" ? externalReference.trim() : null,
-        cashReceivedAcknowledged: method === "CASH_CONTRIBUTION",
-        bankCreditVerified: method === "BANK_CONTRIBUTION",
+        cashReceivedAcknowledged: method === "CASH_CONTRIBUTION" && receiptVerified,
+        bankCreditVerified: method === "BANK_CONTRIBUTION" && receiptVerified,
         verificationNotes: verificationNotes.trim(),
       } : {
         vendorId: vendorId || null, expenseCategory: category, paymentType,
@@ -194,6 +197,7 @@ export default function ManualFinanceEntryPage() {
       setEvidenceReference("");
       setInvoice("");
       setNonCapitalConfirmed(false);
+      setReceiptVerified(false);
       setClassificationRationale("");
     } catch {
       setUncertain(true);
@@ -234,10 +238,10 @@ export default function ManualFinanceEntryPage() {
             <form onSubmit={(e) => void submit(e)} className="grid gap-4 md:grid-cols-2">
               {mode === "capital" ? <>
                 <label className="space-y-1 text-sm">Property owner<select required className={fieldClass} value={ownerId} onChange={(e) => {setOwnerId(e.target.value); clearPostingState();}}><option value="">Select owner</option>{owners.map((o) => <option key={o.id} value={o.id}>{o.ownerName}</option>)}</select></label>
-                <label className="space-y-1 text-sm">Contribution method<select className={fieldClass} value={method} onChange={(e) => {setMethod(e.target.value); clearPostingState();}}><option value="CASH_CONTRIBUTION">Cash received</option><option value="BANK_CONTRIBUTION">Bank credited</option></select></label>
+                <label className="space-y-1 text-sm">Contribution method<select className={fieldClass} value={method} onChange={(e) => {setMethod(e.target.value); setReceiptVerified(false); clearPostingState();}}><option value="CASH_CONTRIBUTION">Cash received</option><option value="BANK_CONTRIBUTION">Bank credited</option></select></label>
               </> : <>
                 <label className="space-y-1 text-sm">Expense category<select className={fieldClass} value={category} onChange={(e) => {setCategory(e.target.value); clearPostingState();}}>{EXPENSE_CATEGORIES.map((v) => <option key={v} value={v}>{v.replaceAll("_", " ")}</option>)}</select></label>
-                <label className="space-y-1 text-sm">Payment type<select className={fieldClass} value={paymentType} onChange={(e) => {setPaymentType(e.target.value); clearPostingState();}}><option value="CASH_PAID">Cash paid</option><option value="BANK_PAID">Bank paid</option><option value="VENDOR_BILL_UNPAID">Vendor bill — unpaid</option></select></label>
+                <label className="space-y-1 text-sm">Payment type<select className={fieldClass} value={paymentType} onChange={(e) => {setPaymentType(e.target.value); setReceiptVerified(false); clearPostingState();}}><option value="CASH_PAID">Cash paid</option><option value="BANK_PAID">Bank paid</option><option value="VENDOR_BILL_UNPAID">Vendor bill — unpaid</option></select></label>
                 <label className="space-y-1 text-sm">Vendor (required for unpaid bills)<select className={fieldClass} value={vendorId} onChange={(e) => {setVendorId(e.target.value); clearPostingState();}}><option value="">No vendor</option>{vendors.map((v) => <option key={v.id} value={v.id}>{v.vendorName}</option>)}</select></label>
                 <label className="space-y-1 text-sm">Vendor invoice number<input className={fieldClass} value={invoice} onChange={(e) => {setInvoice(e.target.value); clearPostingState();}} maxLength={128} /></label>
                 <label className="space-y-1 text-sm md:col-span-2">Expense description<input required className={fieldClass} value={description} onChange={(e) => {setDescription(e.target.value); clearPostingState();}} maxLength={500} /></label>
@@ -245,6 +249,12 @@ export default function ManualFinanceEntryPage() {
                 <label className="space-y-1 text-sm md:col-span-2">Classification notes<input className={fieldClass} value={classificationRationale} onChange={(e) => {setClassificationRationale(e.target.value); clearPostingState();}} maxLength={500} placeholder="Why is this operating expense rather than an asset?" /></label>
                 <label className="flex items-start gap-2 text-sm md:col-span-2"><input type="checkbox" className="mt-1" checked={nonCapitalConfirmed} onChange={(e) => {setNonCapitalConfirmed(e.target.checked); clearPostingState();}} /><span>I have verified that this is an operating expense, not a capital purchase or owner contribution.</span></label>
               </>}
+              {(mode === "capital" || paymentType !== "VENDOR_BILL_UNPAID") && (
+                <label className="flex items-start gap-2 text-sm md:col-span-2">
+                  <input type="checkbox" checked={receiptVerified} onChange={(e) => { setReceiptVerified(e.target.checked); clearPostingState(); }} className="mt-1" />
+                  <span>{mode === "capital" ? method === "CASH_CONTRIBUTION" ? "I physically received and counted this cash." : "I independently verified this bank credit and its reference." : "I verified this cash/bank payment was actually made."}</span>
+                </label>
+              )}
               <label className="space-y-1 text-sm">Amount (INR)<input required inputMode="decimal" className={fieldClass} value={amount} onChange={(e) => {setAmount(e.target.value); clearPostingState();}} placeholder="2500.00" /></label>
               <label className="space-y-1 text-sm">Transaction date<input required type="date" className={fieldClass} value={transactionDate} onChange={(e) => {setTransactionDate(e.target.value); clearPostingState();}} /></label>
               <label className="space-y-1 text-sm">Accounting date<input required type="date" className={fieldClass} value={accountingDate} onChange={(e) => {setAccountingDate(e.target.value); clearPostingState();}} /></label>
