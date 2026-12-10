@@ -102,7 +102,7 @@ describe("Finance refund evidence proxy remains read-only and property-scoped", 
     const ctxReview = { params: Promise.resolve({ propertyId: PROP, requestId }) };
     const ck = await cookie();
     const unauth = await requestRefund(new Request(url + "/advance", {
-      method: "POST", headers: { "Idempotency-Key": "refund-key-123" },
+      method: "POST", headers: { origin: "http://localhost:3000", "Idempotency-Key": "refund-key-123" },
       body: "{}",
     }), context());
     assert.equal(unauth.status, 401);
@@ -137,7 +137,7 @@ describe("Finance refund evidence proxy remains read-only and property-scoped", 
     const payoutUrl = url + "/" + requestId + "/verified-payout";
     const ctxReview = { params: Promise.resolve({ propertyId: PROP, requestId }) };
     const noSession = await recordVerifiedPayout(new Request(payoutUrl, {
-      method: "POST", body: "{}",
+      method: "POST", headers: { origin: "http://localhost:3000" }, body: "{}",
     }), ctxReview);
     assert.equal(noSession.status, 401);
     const ck = await cookie();
