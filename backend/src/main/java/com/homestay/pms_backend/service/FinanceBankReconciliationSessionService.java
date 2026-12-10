@@ -7,6 +7,7 @@ import com.homestay.pms_backend.dto.request.FinanceReconciliationSessionCancelRe
 import com.homestay.pms_backend.dto.request.FinanceReconciliationSessionCreateRequest;
 import com.homestay.pms_backend.dto.response.FinanceReconciliationSessionPreviewResponse;
 import com.homestay.pms_backend.dto.response.FinanceReconciliationSessionResponse;
+import com.homestay.pms_backend.dto.response.FinanceReconciliationSnapshotResponse;
 import com.homestay.pms_backend.enums.ReconciliationSessionStatus;
 import org.springframework.data.domain.Page;
 
@@ -67,5 +68,18 @@ public interface FinanceBankReconciliationSessionService {
             UUID bankAccountId,
             UUID sessionId,
             FinanceReconciliationSessionCancelRequest request
+    );
+
+    FinanceReconciliationSnapshotResponse finalizeSession(
+            UUID propertyId,
+            UUID bankAccountId,
+            UUID sessionId,
+            String idempotencyKey
+    );
+
+    FinanceReconciliationSnapshotResponse getSnapshot(
+            UUID propertyId,
+            UUID bankAccountId,
+            UUID sessionId
     );
 }

@@ -10,6 +10,10 @@ import com.homestay.pms_backend.dto.response.FinanceReconciliationSessionRespons
 import com.homestay.pms_backend.dto.response.FinanceReconciliationSessionResponse.AttachedImportSummary;
 import com.homestay.pms_backend.dto.response.FinanceReconciliationSessionResponse.AttachedMatchSummary;
 import com.homestay.pms_backend.dto.response.FinanceReconciliationSessionResponse.DraftClassificationSummary;
+import com.homestay.pms_backend.dto.response.FinanceReconciliationSnapshotResponse;
+import com.homestay.pms_backend.dto.response.FinanceReconciliationSnapshotResponse.DuplicateDispositionSnapshot;
+import com.homestay.pms_backend.dto.response.FinanceReconciliationSnapshotResponse.ItemResolutionSnapshot;
+import com.homestay.pms_backend.dto.response.FinanceReconciliationSnapshotResponse.OutstandingItemSnapshot;
 import com.homestay.pms_backend.entity.FinanceBankAccount;
 import com.homestay.pms_backend.entity.FinanceBankReconciliationSession;
 import com.homestay.pms_backend.enums.ReconciliationClassificationSourceDomain;
@@ -22,7 +26,11 @@ import com.homestay.pms_backend.repository.FinanceBankAccountRepository;
 import com.homestay.pms_backend.repository.FinanceBankReconciliationSessionRepository;
 import com.homestay.pms_backend.repository.PropertyRepository;
 import com.homestay.pms_backend.service.FinanceBankReconciliationSessionService;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceContext;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.dao.DataAccessException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -32,6 +40,8 @@ import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
@@ -43,6 +53,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.sql.Date;
+import java.sql.SQLException;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -64,8 +75,12 @@ public class FinanceBankReconciliationSessionServiceImpl implements FinanceBankR
     private final FinanceBankAccountRepository bankAccountRepository;
     private final PropertyRepository propertyRepository;
     private final NamedParameterJdbcTemplate jdbcTemplate;
+    private NamedParameterJdbcTemplate reconciliationJdbcTemplate;
     private final TransactionTemplate writeTemplate;
     private final TransactionTemplate readNewTemplate;
+
+    @PersistenceContext
+    private EntityManager entityManager;
 
     @Autowired
     public FinanceBankReconciliationSessionServiceImpl(
@@ -84,6 +99,16 @@ public class FinanceBankReconciliationSessionServiceImpl implements FinanceBankR
         this.readNewTemplate = new TransactionTemplate(transactionManager);
         this.readNewTemplate.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
         this.readNewTemplate.setReadOnly(true);
+    }
+
+    /**
+     * Optional by design: an unprovisioned finalization role must disable the operation,
+     * not silently fall back to the broadly privileged pms_app connection.
+     */
+    @Autowired(required = false)
+    public void setReconciliationJdbcTemplate(
+            @Qualifier("reconciliationJdbcTemplate") NamedParameterJdbcTemplate reconciliationJdbcTemplate) {
+        this.reconciliationJdbcTemplate = Objects.requireNonNull(reconciliationJdbcTemplate);
     }
 
     @Override
@@ -648,7 +673,8 @@ public class FinanceBankReconciliationSessionServiceImpl implements FinanceBankR
                     (rs, rowNum) -> new ExistingClassRow(
                             rs.getObject("id", UUID.class),
                             rs.getString("classification"),
-                            rs.getString("notes")
+                            rs.getString("notes"),
+                            null
                     )
             );
             if (existingRows.isEmpty()) {
@@ -732,10 +758,46 @@ public class FinanceBankReconciliationSessionServiceImpl implements FinanceBankR
                     && gl.creditAmount().compareTo(BigDecimal.ZERO) <= 0) {
                 throw new BusinessValidationException("UNPRESENTED_PAYMENT requires a positive GL CREDIT line.");
             }
+            if (request.getClassification() == ReconciliationDraftClassificationType.REVERSAL_UNMATCHED_GL) {
+                Integer validPair = jdbcTemplate.queryForObject(
+                        """
+                        SELECT COUNT(*)
+                        FROM finance_journal_lines jl1
+                        JOIN finance_journal_entries je1 ON je1.id = jl1.journal_entry_id
+                        JOIN finance_journal_lines jl2 ON jl2.id = :pairedId
+                        JOIN finance_journal_entries je2 ON je2.id = jl2.journal_entry_id
+                        WHERE jl1.id = :glLineId
+                          AND jl1.property_id = :propertyId
+                          AND jl2.property_id = :propertyId
+                          AND jl1.account_id = :glAccountId
+                          AND jl2.account_id = :glAccountId
+                          AND je2.status IN ('POSTED', 'REVERSED')
+                          AND je2.accounting_date <= :periodEnd
+                          AND jl1.debit_amount = jl2.credit_amount
+                          AND jl1.credit_amount = jl2.debit_amount
+                          AND (
+                              (je1.reversed_by_entry_id = je2.id AND je2.reversal_of_entry_id = je1.id)
+                              OR (je2.reversed_by_entry_id = je1.id AND je1.reversal_of_entry_id = je2.id)
+                          )
+                        """,
+                        new MapSqlParameterSource()
+                                .addValue("glLineId", targetId)
+                                .addValue("pairedId", request.getPairedJournalLineId())
+                                .addValue("propertyId", propertyId)
+                                .addValue("glAccountId", bankAccount.getGlAccountId())
+                                .addValue("periodEnd", Date.valueOf(session.getPeriodEnd())),
+                        Integer.class
+                );
+                if (validPair == null || validPair == 0) {
+                    throw new BusinessValidationException(
+                            "REVERSAL_UNMATCHED_GL requires a valid V7-linked reversal pair with exact offsetting amounts on the same bank GL account."
+                    );
+                }
+            }
 
             List<ExistingClassRow> existingRows = jdbcTemplate.query(
                     """
-                    SELECT id, classification, notes
+                    SELECT id, classification, notes, paired_journal_line_id
                     FROM finance_bank_reconciliation_draft_classifications
                     WHERE session_id = :sessionId AND journal_line_id = :journalLineId
                     """,
@@ -745,16 +807,20 @@ public class FinanceBankReconciliationSessionServiceImpl implements FinanceBankR
                     (rs, rowNum) -> new ExistingClassRow(
                             rs.getObject("id", UUID.class),
                             rs.getString("classification"),
-                            rs.getString("notes")
+                            rs.getString("notes"),
+                            rs.getObject("paired_journal_line_id", UUID.class)
                     )
             );
+            UUID pairedLineId = request.getClassification() == ReconciliationDraftClassificationType.REVERSAL_UNMATCHED_GL
+                    ? request.getPairedJournalLineId()
+                    : null;
             if (existingRows.isEmpty()) {
                 jdbcTemplate.update(
                         """
                         INSERT INTO finance_bank_reconciliation_draft_classifications
-                            (id, property_id, bank_account_id, gl_account_id, session_id, source_domain, journal_line_id, classification, notes, classified_by)
+                            (id, property_id, bank_account_id, gl_account_id, session_id, source_domain, journal_line_id, paired_journal_line_id, classification, notes, classified_by)
                         VALUES
-                            (:id, :propertyId, :bankAccountId, :glAccountId, :sessionId, 'GL_LINE', :journalLineId, :classification, :notes, :actor)
+                            (:id, :propertyId, :bankAccountId, :glAccountId, :sessionId, 'GL_LINE', :journalLineId, :pairedJournalLineId, :classification, :notes, :actor)
                         """,
                         new MapSqlParameterSource()
                                 .addValue("id", UUID.randomUUID())
@@ -763,19 +829,23 @@ public class FinanceBankReconciliationSessionServiceImpl implements FinanceBankR
                                 .addValue("glAccountId", bankAccount.getGlAccountId())
                                 .addValue("sessionId", sessionId)
                                 .addValue("journalLineId", targetId)
+                                .addValue("pairedJournalLineId", pairedLineId)
                                 .addValue("classification", request.getClassification().name())
                                 .addValue("notes", notes)
                                 .addValue("actor", actor)
                 );
             } else {
                 ExistingClassRow existing = existingRows.get(0);
-                if (existing.classification().equals(request.getClassification().name()) && existing.notes().equals(notes)) {
+                if (existing.classification().equals(request.getClassification().name())
+                        && existing.notes().equals(notes)
+                        && Objects.equals(existing.pairedJournalLineId(), pairedLineId)) {
                     return loadFullSessionResponse(session, true);
                 }
                 jdbcTemplate.update(
                         """
                         UPDATE finance_bank_reconciliation_draft_classifications
                         SET classification = :classification,
+                            paired_journal_line_id = :pairedJournalLineId,
                             notes = :notes,
                             updated_by = :actor,
                             updated_at = CURRENT_TIMESTAMP
@@ -784,6 +854,7 @@ public class FinanceBankReconciliationSessionServiceImpl implements FinanceBankR
                         new MapSqlParameterSource()
                                 .addValue("id", existing.id())
                                 .addValue("classification", request.getClassification().name())
+                                .addValue("pairedJournalLineId", pairedLineId)
                                 .addValue("notes", notes)
                                 .addValue("actor", actor)
                 );
@@ -964,6 +1035,12 @@ public class FinanceBankReconciliationSessionServiceImpl implements FinanceBankR
                   AND jl.account_id = :glAccountId
                   AND je.status IN ('POSTED', 'REVERSED')
                   AND je.accounting_date <= :periodEnd
+                  AND NOT EXISTS (
+                      SELECT 1
+                      FROM finance_bank_reconciliation_matches m
+                      WHERE m.journal_line_id = jl.id
+                        AND m.status = 'FINALIZED'
+                  )
                   AND NOT EXISTS (
                       SELECT 1
                       FROM finance_bank_reconciliation_session_matches sm
@@ -1181,7 +1258,16 @@ public class FinanceBankReconciliationSessionServiceImpl implements FinanceBankR
                 throw new BusinessValidationException("GL_LINE classification requires journalLineId and null statementLineId.");
             }
             switch (req.getClassification()) {
-                case DEPOSIT_IN_TRANSIT, UNPRESENTED_PAYMENT, REVERSAL_UNMATCHED_GL, GL_ERROR_DISPUTED -> {}
+                case DEPOSIT_IN_TRANSIT, UNPRESENTED_PAYMENT, GL_ERROR_DISPUTED -> {
+                    if (req.getPairedJournalLineId() != null) {
+                        throw new BusinessValidationException("pairedJournalLineId is only valid for REVERSAL_UNMATCHED_GL.");
+                    }
+                }
+                case REVERSAL_UNMATCHED_GL -> {
+                    if (req.getPairedJournalLineId() == null || req.getPairedJournalLineId().equals(req.getJournalLineId())) {
+                        throw new BusinessValidationException("REVERSAL_UNMATCHED_GL requires a distinct pairedJournalLineId.");
+                    }
+                }
                 default -> throw new BusinessValidationException("Invalid classification " + req.getClassification() + " for GL_LINE.");
             }
         } else {
@@ -1364,21 +1450,20 @@ public class FinanceBankReconciliationSessionServiceImpl implements FinanceBankR
     }
 
     private void appendAuditEvent(UUID propertyId, String eventType, UUID aggregateId, String actor, String payload) {
-        jdbcTemplate.update(
-                """
-                INSERT INTO finance_audit_events
-                    (property_id, event_type, aggregate_type, aggregate_id, payload, performed_by)
-                VALUES
-                    (:propertyId, :eventType, 'BANK_RECONCILIATION_SESSION', :aggregateId, CAST(:payload AS jsonb), :performedBy)
-                """,
-                new MapSqlParameterSource()
-                        .addValue("propertyId", propertyId)
-                        .addValue("eventType", eventType)
-                        .addValue("aggregateId", aggregateId)
-                        .addValue("payload", payload)
-                        .addValue("performedBy", actor)
+        // V32 performs validation and writes the audit row as its database owner,
+        // without granting pms_app unrestricted INSERT on finance_audit_events.
+        jdbcTemplate.getJdbcTemplate().queryForObject(
+                "SELECT fn_record_reconciliation_draft_audit(?::UUID, ?, ?, ?::UUID, CAST(? AS jsonb), ?)",
+                Object.class,
+                propertyId,
+                eventType,
+                "BANK_RECONCILIATION_SESSION",
+                aggregateId,
+                payload,
+                actor
         );
     }
+
 
     private String normalizeIdempotencyKey(String raw) {
         String trimmed = normalizeOptional(raw);
@@ -1443,7 +1528,184 @@ public class FinanceBankReconciliationSessionServiceImpl implements FinanceBankR
         return auth.getName();
     }
 
-    private record ExistingClassRow(UUID id, String classification, String notes) {}
+    @Override
+    @Transactional
+    public FinanceReconciliationSnapshotResponse finalizeSession(
+            UUID propertyId,
+            UUID bankAccountId,
+            UUID sessionId,
+            String idempotencyKeyRaw
+    ) {
+        String idempotencyKey = normalizeIdempotencyKey(idempotencyKeyRaw);
+        requireBankAccountInProperty(propertyId, bankAccountId);
+        requireSession(propertyId, bankAccountId, sessionId);
+        String actor = resolveActor();
+
+        if (reconciliationJdbcTemplate == null) {
+            throw new ResponseStatusException(
+                    HttpStatus.SERVICE_UNAVAILABLE,
+                    "Bank reconciliation finalization is unavailable until the dedicated database role is configured.");
+        }
+
+        Boolean replayed;
+        try {
+            replayed = reconciliationJdbcTemplate.queryForObject(
+                    """
+                    SELECT fn_finalize_bank_reconciliation_session(
+                        :propertyId,
+                        :bankAccountId,
+                        :sessionId,
+                        :idempotencyKey,
+                        :actor
+                    )
+                    """,
+                    new MapSqlParameterSource()
+                            .addValue("propertyId", propertyId)
+                            .addValue("bankAccountId", bankAccountId)
+                            .addValue("sessionId", sessionId)
+                            .addValue("idempotencyKey", idempotencyKey)
+                            .addValue("actor", actor),
+                    Boolean.class
+            );
+        } catch (DataAccessException ex) {
+            // Never expose database error text (SQL, values or internal identifiers) to API clients.
+            // Only recognized business validation errors may be converted into a 4xx response.
+            Throwable cause = ex.getMostSpecificCause();
+            String sqlState = cause instanceof SQLException sqlEx ? sqlEx.getSQLState() : null;
+            if ("23505".equals(sqlState)) {
+                throw new DuplicateResourceException(
+                        "Reconciliation finalization conflicts with an existing record.");
+            }
+            if ("PMS01".equals(sqlState)) {
+                throw new BusinessValidationException(
+                        "Reconciliation cannot be finalized. Refresh the readiness check and resolve any blockers.");
+            }
+            // Unexpected SQL errors, permission failures, deadlocks, and audit failures
+            // must retain their cause and reach the centralized database error handler.
+            throw ex;
+        }
+
+        entityManager.clear();
+        FinanceBankReconciliationSession finalized = requireSession(propertyId, bankAccountId, sessionId);
+        return loadSnapshotResponse(finalized, Boolean.TRUE.equals(replayed));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public FinanceReconciliationSnapshotResponse getSnapshot(
+            UUID propertyId,
+            UUID bankAccountId,
+            UUID sessionId
+    ) {
+        requireBankAccountInProperty(propertyId, bankAccountId);
+        FinanceBankReconciliationSession session = requireSession(propertyId, bankAccountId, sessionId);
+        if (session.getStatus() != ReconciliationSessionStatus.FINALIZED) {
+            throw new BusinessValidationException("Reconciliation session " + sessionId + " is not finalized.");
+        }
+        return loadSnapshotResponse(session, false);
+    }
+
+    private FinanceReconciliationSnapshotResponse loadSnapshotResponse(
+            FinanceBankReconciliationSession s,
+            boolean replayed
+    ) {
+        FinanceReconciliationSnapshotResponse resp = new FinanceReconciliationSnapshotResponse();
+        resp.setSessionId(s.getId());
+        resp.setPropertyId(s.getPropertyId());
+        resp.setBankAccountId(s.getBankAccountId());
+        resp.setGlAccountId(s.getGlAccountId());
+        resp.setCurrency(s.getCurrency());
+        resp.setPeriodStart(s.getPeriodStart());
+        resp.setPeriodEnd(s.getPeriodEnd());
+        resp.setStatus(s.getStatus());
+        resp.setStatementOpeningBalance(s.getStatementOpeningBalance());
+        resp.setStatementClosingBalance(s.getStatementClosingBalance());
+        resp.setActualGlBookBalance(s.getActualGlBookBalance());
+        resp.setVerifiedDepositsInTransitTotal(s.getVerifiedDepositsInTransitTotal());
+        resp.setVerifiedUnpresentedPaymentsTotal(s.getVerifiedUnpresentedPaymentsTotal());
+        resp.setAdjustedBankBalance(s.getAdjustedBankBalance());
+        resp.setReconciledDifference(s.getReconciledDifference());
+        resp.setFinalizedBy(s.getFinalizedBy());
+        resp.setFinalizedAt(s.getFinalizedAt());
+        resp.setFinalizationIdempotencyKey(s.getFinalizationIdempotencyKey());
+        resp.setReplayed(replayed);
+        resp.setAttachedImports(loadAttachedImports(s.getId()));
+        resp.setFinalizedMatches(loadAttachedMatches(s.getId()));
+
+        List<OutstandingItemSnapshot> ois = jdbcTemplate.query(
+                """
+                SELECT id, origin_session_id, root_outstanding_item_id, carried_from_outstanding_item_id,
+                       journal_line_id, paired_journal_line_id, classification, item_amount, created_at
+                FROM finance_bank_reconciliation_outstanding_items
+                WHERE origin_session_id = :sessionId
+                ORDER BY created_at ASC, id ASC
+                """,
+                new MapSqlParameterSource("sessionId", s.getId()),
+                (rs, rowNum) -> {
+                    OutstandingItemSnapshot item = new OutstandingItemSnapshot();
+                    item.setId(rs.getObject("id", UUID.class));
+                    item.setOriginSessionId(rs.getObject("origin_session_id", UUID.class));
+                    item.setRootOutstandingItemId(rs.getObject("root_outstanding_item_id", UUID.class));
+                    item.setCarriedFromOutstandingItemId(rs.getObject("carried_from_outstanding_item_id", UUID.class));
+                    item.setJournalLineId(rs.getObject("journal_line_id", UUID.class));
+                    item.setPairedJournalLineId(rs.getObject("paired_journal_line_id", UUID.class));
+                    item.setClassification(rs.getString("classification"));
+                    item.setItemAmount(rs.getBigDecimal("item_amount"));
+                    item.setCreatedAt(rs.getTimestamp("created_at").toInstant());
+                    return item;
+                }
+        );
+        resp.setOutstandingItems(ois);
+
+        List<ItemResolutionSnapshot> resolutions = jdbcTemplate.query(
+                """
+                SELECT id, outstanding_item_id, resolved_in_session_id, resolution_type,
+                       journal_line_id, resolved_amount, carried_to_item_id, clearing_match_id, resolved_at
+                FROM finance_bank_reconciliation_item_resolutions
+                WHERE resolved_in_session_id = :sessionId
+                ORDER BY resolved_at ASC, id ASC
+                """,
+                new MapSqlParameterSource("sessionId", s.getId()),
+                (rs, rowNum) -> {
+                    ItemResolutionSnapshot r = new ItemResolutionSnapshot();
+                    r.setId(rs.getObject("id", UUID.class));
+                    r.setOutstandingItemId(rs.getObject("outstanding_item_id", UUID.class));
+                    r.setResolvedInSessionId(rs.getObject("resolved_in_session_id", UUID.class));
+                    r.setResolutionType(rs.getString("resolution_type"));
+                    r.setJournalLineId(rs.getObject("journal_line_id", UUID.class));
+                    r.setResolvedAmount(rs.getBigDecimal("resolved_amount"));
+                    r.setCarriedToItemId(rs.getObject("carried_to_item_id", UUID.class));
+                    r.setClearingMatchId(rs.getObject("clearing_match_id", UUID.class));
+                    r.setResolvedAt(rs.getTimestamp("resolved_at").toInstant());
+                    return r;
+                }
+        );
+        resp.setItemResolutions(resolutions);
+
+        List<DuplicateDispositionSnapshot> dups = jdbcTemplate.query(
+                """
+                SELECT statement_line_id, classification, notes, classified_by, classified_at
+                FROM finance_bank_reconciliation_draft_classifications
+                WHERE session_id = :sessionId
+                  AND classification = 'DUPLICATE_CONFIRMED_LEGITIMATE'
+                ORDER BY classified_at ASC, id ASC
+                """,
+                new MapSqlParameterSource("sessionId", s.getId()),
+                (rs, rowNum) -> {
+                    DuplicateDispositionSnapshot d = new DuplicateDispositionSnapshot();
+                    d.setStatementLineId(rs.getObject("statement_line_id", UUID.class));
+                    d.setClassification(rs.getString("classification"));
+                    d.setNotes(rs.getString("notes"));
+                    d.setClassifiedBy(rs.getString("classified_by"));
+                    d.setClassifiedAt(rs.getTimestamp("classified_at").toInstant());
+                    return d;
+                }
+        );
+        resp.setDuplicateDispositions(dups);
+        return resp;
+    }
+
+    private record ExistingClassRow(UUID id, String classification, String notes, UUID pairedJournalLineId) {}
     private record ImportRow(UUID id, String status, String currency, LocalDate from, LocalDate to) {}
     private record MatchEligibilityRow(UUID id, String status, UUID importBatchId, LocalDate accountingDate) {}
     private record StmtClassRow(UUID id, String direction, UUID importBatchId) {}

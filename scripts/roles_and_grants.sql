@@ -49,6 +49,12 @@ BEGIN
     IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'pms_auth') THEN
         CREATE ROLE pms_auth WITH LOGIN;
     END IF;
+
+    -- Dedicated finalization runtime identity. Never grant membership to pms_app.
+    -- Credentials are provisioned separately; login alone conveys no finance table privileges.
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'pms_recon') THEN
+        CREATE ROLE pms_recon WITH LOGIN NOINHERIT;
+    END IF;
 END $$;
 
 -- 2. Schema Usage & DDL Privileges for Migration Runner
@@ -88,12 +94,16 @@ BEGIN
 END $$;
 
 -- 4. Schema Usage and DDL Lockdown for Runtime Roles
-GRANT USAGE ON SCHEMA public TO pms_app, pms_finance_admin, pms_auth;
-REVOKE CREATE ON SCHEMA public FROM pms_app, pms_finance_admin, pms_auth, PUBLIC;
+GRANT USAGE ON SCHEMA public TO pms_app, pms_finance_admin, pms_auth, pms_recon;
+REVOKE CREATE ON SCHEMA public FROM pms_app, pms_finance_admin, pms_auth, pms_recon, PUBLIC;
 
 -- 5. Revoke Default PUBLIC Execution on All Routines
 REVOKE ALL ON ALL FUNCTIONS IN SCHEMA public FROM PUBLIC;
 REVOKE ALL ON ALL PROCEDURES IN SCHEMA public FROM PUBLIC;
+-- Future SECURITY DEFINER routines must not inherit PostgreSQL's default
+-- PUBLIC EXECUTE privilege. Specific approved callers are granted explicitly.
+ALTER DEFAULT PRIVILEGES FOR ROLE pms_admin IN SCHEMA public
+    REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC;
 
 -- 6. V1-V6 Operational Table Grants for Runtime Role (pms_app)
 GRANT SELECT, INSERT, UPDATE, DELETE ON 
