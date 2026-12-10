@@ -400,6 +400,12 @@ export default function FinanceDashboardPage() {
                 Record Transactions
               </Link>
               <Link
+                href="/dashboard/finance/supplier-payments"
+                className="rounded-lg px-3 py-2 text-xs text-[#59675e] hover:bg-[#f3f5f1]"
+              >
+                Pay Supplier Bills
+              </Link>
+              <Link
                 href="/dashboard/finance/fixed-assets"
                 className="rounded-lg px-3 py-2 text-xs text-[#59675e] hover:bg-[#f3f5f1]"
               >
