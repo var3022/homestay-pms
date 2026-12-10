@@ -130,11 +130,7 @@ public class OperatingExpenseServiceImpl implements OperatingExpenseService {
 
         FinanceVendor saved = vendorRepository.saveAndFlush(vendor);
 
-        String auditPayload = String.format(
-                "{\"vendorId\":\"%s\",\"vendorName\":\"%s\",\"active\":true}",
-                saved.getId(), escapeJson(saved.getVendorName())
-        );
-        insertFinanceAuditEvent(property.getId(), "FINANCE_VENDOR_REGISTERED", "FINANCE_VENDOR", saved.getId(), auditPayload, actor);
+        // V39 database trigger writes the immutable audit record from the committed entity.
 
         return expenseMapper.toVendorResponse(saved, BigDecimal.ZERO, BigDecimal.ZERO);
     }
@@ -441,13 +437,7 @@ public class OperatingExpenseServiceImpl implements OperatingExpenseService {
         }
 
         // STEP 8: Emit Finance Audit Event
-        String auditPayload = String.format(
-                "{\"expenseNumber\":\"%s\",\"category\":\"%s\",\"paymentType\":\"%s\",\"settlementStatus\":\"%s\",\"classificationDecision\":\"%s\",\"classifiedBy\":\"%s\",\"amount\":%s,\"journalEntryNumber\":\"%s\",\"idempotencyKey\":\"%s\"}",
-                expenseNumber, request.getExpenseCategory(), request.getPaymentType(),
-                saved.getSettlementStatus(), saved.getClassificationDecision(), escapeJson(actor),
-                amount, journalEntryNumber, escapeJson(cleanIdempotencyKey)
-        );
-        insertFinanceAuditEvent(property.getId(), "OPERATING_EXPENSE_POSTED", "OPERATING_EXPENSE", saved.getId(), auditPayload, actor);
+        // V39 database trigger writes the immutable audit record from the committed entity.
 
         // STEP 9: Complete HTTP Idempotency Claim
         if (idempotencyService != null && claimOutcome instanceof ClaimOutcome.Claimed claimed) {
@@ -667,16 +657,6 @@ public class OperatingExpenseServiceImpl implements OperatingExpenseService {
             }
             return null;
         });
-    }
-
-    private void insertFinanceAuditEvent(
-            UUID propertyId, String eventType, String aggregateType,
-            UUID aggregateId, String payload, String performedBy
-    ) {
-        jdbcTemplate.update(
-                "INSERT INTO finance_audit_events (property_id, event_type, aggregate_type, aggregate_id, payload, performed_by) VALUES (?, ?, ?, ?, ?::jsonb, ?)",
-                propertyId, eventType, aggregateType, aggregateId, payload, performedBy
-        );
     }
 
     private String resolveCurrentActor() {
