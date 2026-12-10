@@ -6,7 +6,52 @@ The existing receipt paths post advance money to Guest Advance Liability (2100),
 settled Guest AR is credited to Receivables (1100). Reversals must preserve this
 difference. Cancelling a reservation is NOT sufficient to pay out a refund.
 
-## Staff refund evidence page — read-only
+## V45–V48 executable, strictly isolated manual advance refund workflow
+
+**Not live.** These draft migrations and staff routes remain unmerged and
+cannot touch a production database without approved release and real-data
+recovery testing.
+
+- **V45** creates an independently property-authorized, source-bound
+  `UNAPPLIED_ADVANCE` request function. It locks the guest folio, checks
+  the precise original receipt and folio outstanding liability, subtracts
+  all pending/approved/posted-refund reservations and retains a unique
+  idempotency key. Settled receivable/AR-credit refunds are **not enabled**.
+- **V46** adds a separately authenticated administrative decision function.
+  Approving rechecks available liabilities under the same folio lock.
+  Self-approval and more than one distinct decision fail. A decision alone
+  never transfers money or posts to the general ledger.
+- **V47** refuses later deposit applications that would consume funds
+  reserved for guest advance refunds. Existing and pending refund amounts
+  remain included in the reserved amount even after manual settlement,
+  preventing double refunds of the same historical receipt.
+- **V48** records an **already externally paid** cash or bank advance refund.
+  It requires independent staff verification distinct from the requester
+  and approver, an approved request, positive source liability, an OPEN
+  accounting period and unlocked date. It posts one atomic balanced journal:
+  Dr Guest Advance Liability (2100); Cr Cash (1010) or Bank (1020).
+  The evidence table is immutable, source-linked and has a unique original
+  request and bank debit reference. The application role cannot directly
+  insert/update/delete the evidence.
+- The staff pages `/dashboard/finance/refund-requests/new`,
+  `/[requestId]/review`, and `/[requestId]/verified-payout` mirror those
+  three operations, with explicit warnings that payouts are NEVER initiated.
+  The final action records only confirmed real-world disbursement.
+- A focused disposable PostgreSQL integration test verifies request
+  replay/overdraft refusal, self-review denial, independent approval,
+  payout verification denial, exact Dr 2100 / Cr 1020 journal and
+  duplicate-payout prevention. The full regression must also pass.
+
+**Remaining before production:** independent multi-staff signed-in browser
+acceptance, concurrent double-post stress test, real bank-statement
+reconciliation and evidence review, accounting period/restore scenarios,
+refunds against approved earned-charge credits (separate policy), and
+production database migration/backup/rollback approval. DO NOT assume
+a review decision or an HTTP 201 means money actually left the bank.
+Transactions booked here must match an independently confirmed cash
+handover or bank debit.
+
+## Staff refund evidence page — source and payout audit view
 
 - The staff page `/dashboard/finance/refund-requests` displays the latest 100
   requests and their review evidence for the session's authorized property.
@@ -16,7 +61,7 @@ difference. Cancelling a reservation is NOT sufficient to pay out a refund.
 - Frontend proxy tests verify denied/anonymous requests, property scoping
   and preservation of backend 403. No controls issue requests, decisions,
   journal reversals, or payments.
-- This page is an audit-only view, **not** a refund settlement workflow.
+- This page distinguishes the review decision from an independently verified posted payout; approval alone never implies bank settlement.
 
 ## Read-only staff finance evidence endpoint
 
