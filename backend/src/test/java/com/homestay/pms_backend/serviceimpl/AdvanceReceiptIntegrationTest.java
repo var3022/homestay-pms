@@ -1107,6 +1107,57 @@ class AdvanceReceiptIntegrationTest {
             assertThat(appJdbcTemplate.queryForObject(
                     "SELECT COUNT(*) FROM guest_advance_refund_disbursements WHERE request_id=?",
                     Integer.class,refundId)).isEqualTo(1);
+            // Rejected requests release their own hold, without affecting prior
+            // bank settlements. Cash settlements must use the same journal rules.
+            UUID rejectedRequest = appJdbcTemplate.queryForObject(
+                    "SELECT fn_v45_submit_advance_refund_request(?,?,?,?,?,?,?,?)", UUID.class,
+                    testPropertyA.getId(), testFolio.getId(), postedReceipt.getId(),
+                    new BigDecimal("2500.00"), "Cancellation pending policy review",
+                    "Independent cash review document", UUID.randomUUID().toString(), requester);
+            UUID rejectionId = appJdbcTemplate.queryForObject(
+                    "SELECT fn_v46_review_advance_refund_request(?,?,?,?,?,?)", UUID.class,
+                    testPropertyA.getId(), rejectedRequest, "REJECTED", "Insufficient cancellation evidence",
+                    "Review attachment B", reviewer);
+            assertThat(rejectionId).isNotNull();
+            UUID cashRequest = appJdbcTemplate.queryForObject(
+                    "SELECT fn_v45_submit_advance_refund_request(?,?,?,?,?,?,?,?)", UUID.class,
+                    testPropertyA.getId(), testFolio.getId(), postedReceipt.getId(),
+                    new BigDecimal("2500.00"), "Cancellation documentation supplied",
+                    "Signed cash refund evidence", UUID.randomUUID().toString(), requester);
+            assertThat(cashRequest).isNotNull();
+            assertThat(appJdbcTemplate.queryForObject(
+                    "SELECT fn_v46_review_advance_refund_request(?,?,?,?,?,?)", UUID.class,
+                    testPropertyA.getId(), cashRequest, "APPROVED", "Independently checked",
+                    "Independent cash approval", reviewer)).isNotNull();
+            assertThatThrownBy(() -> appJdbcTemplate.queryForObject(
+                    "SELECT fn_v48_record_verified_advance_refund(?,?,?,?,?,?,?,?)", UUID.class,
+                    testPropertyA.getId(), cashRequest, "CASH_PAYMENT", null,
+                    "Cash returned with witness confirmation", false, false, verifier))
+                    .isInstanceOf(DataAccessException.class);
+            UUID cashPayout = appJdbcTemplate.queryForObject(
+                    "SELECT fn_v48_record_verified_advance_refund(?,?,?,?,?,?,?,?)", UUID.class,
+                    testPropertyA.getId(), cashRequest, "CASH_PAYMENT", null,
+                    "Cash returned with witness confirmation", true, false, verifier);
+            assertThat(cashPayout).isNotNull();
+            UUID cashJournal = appJdbcTemplate.queryForObject(
+                    "SELECT journal_entry_id FROM guest_advance_refund_disbursements WHERE id=?",
+                    UUID.class,cashPayout);
+            List<Map<String,Object>> cashLines = appJdbcTemplate.queryForList(
+                    "SELECT a.account_code,l.debit_amount,l.credit_amount FROM finance_journal_lines l " +
+                            "JOIN finance_accounts a ON a.property_id=l.property_id AND a.id=l.account_id " +
+                            "WHERE l.journal_entry_id=? ORDER BY l.line_number", cashJournal);
+            assertThat(cashLines).hasSize(2);
+            assertThat(cashLines.get(0).get("account_code")).isEqualTo("2100");
+            assertThat(cashLines.get(1).get("account_code")).isEqualTo("1010");
+            assertThat(new BigDecimal(cashLines.get(1).get("credit_amount").toString()))
+                    .isEqualByComparingTo("2500.00");
+            assertThatThrownBy(() -> appJdbcTemplate.queryForObject(
+                    "SELECT fn_v45_submit_advance_refund_request(?,?,?,?,?,?,?,?)", UUID.class,
+                    testPropertyA.getId(), testFolio.getId(), postedReceipt.getId(),
+                    new BigDecimal("600.00"), "Would overdraw remaining advance",
+                    "Reconciliation discrepancy", UUID.randomUUID().toString(), requester))
+                    .isInstanceOf(DataAccessException.class);
+
             assertThatThrownBy(() -> admin.update(
                     "UPDATE guest_advance_refund_disbursements SET amount=2500.00 WHERE id=?",payoutId))
                     .isInstanceOf(DataAccessException.class);
