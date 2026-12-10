@@ -30,6 +30,7 @@ import com.homestay.pms_backend.service.IdempotencyService;
 import com.homestay.pms_backend.service.ReservationPricingService;
 import com.homestay.pms_backend.service.ReservationService;
 import com.homestay.pms_backend.service.RoomInventoryCalculator;
+import com.homestay.pms_backend.repository.PublicBookingHoldRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -78,6 +79,13 @@ public class ReservationServiceImpl implements ReservationService {
         private final BookingSourceRepository bookingSourceRepository;
 
         private final ReservationRoomRepository reservationRoomRepository;
+        private PublicBookingHoldRepository bookingHoldRepository;
+
+        @Autowired(required = false)
+        public void setBookingHoldRepository(PublicBookingHoldRepository repository) {
+                this.bookingHoldRepository = repository;
+        }
+
         private final RoomAssignmentRepository roomAssignmentRepository;
 
         private final RoomRepository roomRepository;
@@ -587,6 +595,11 @@ public class ReservationServiceImpl implements ReservationService {
                                                 propertyId, roomTypeId, blocking)
                                 : reservationRoomRepository.findActiveDemandIntervalsExcludingReservation(
                                                 propertyId, roomTypeId, blocking, excludeReservationId);
+                if (bookingHoldRepository != null) {
+                        intervals = new java.util.ArrayList<>(intervals);
+                        intervals.addAll(bookingHoldRepository.findActiveDemandIntervals(
+                                        propertyId, roomTypeId, clock.instant()));
+                }
                 return RoomInventoryCalculator.maxOverlappingUnits(intervals, checkIn, checkOut);
         }
 

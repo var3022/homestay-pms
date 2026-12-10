@@ -10,6 +10,9 @@ import com.homestay.pms_backend.repository.ReservationRoomRepository;
 import com.homestay.pms_backend.repository.RoomRepository;
 import com.homestay.pms_backend.repository.RoomTypeRepository;
 import com.homestay.pms_backend.service.RoomInventoryCalculator;
+import com.homestay.pms_backend.repository.PublicBookingHoldRepository;
+import org.springframework.beans.factory.annotation.Autowired;
+import java.time.Instant;
 import com.homestay.pms_backend.service.PublicBookingPaymentPolicy;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.beans.factory.annotation.Value;
@@ -50,6 +53,13 @@ public class PublicAvailabilityController {
     private final RoomTypeRepository roomTypes;
     private final RoomRepository rooms;
     private final ReservationRoomRepository reservedRooms;
+    private PublicBookingHoldRepository bookingHoldRepository;
+
+    @Autowired(required = false)
+    public void setBookingHoldRepository(PublicBookingHoldRepository repository) {
+        this.bookingHoldRepository = repository;
+    }
+
     private final String propertyCode;
     private final int advancePercent;
 
@@ -102,10 +112,14 @@ public class PublicAvailabilityController {
                     property.getId(), type.getId(), RoomStatus.OUT_OF_SERVICE);
             // Count the MAXIMUM concurrent reservations per night rather than SUM
             // across the entire window (sequential stays must not be double-counted).
-            long occupied = maxOverlappingUnits(
+            List<Object[]> demands = new ArrayList<>(
                     reservedRooms.findActiveDemandIntervals(
-                            property.getId(), type.getId(), BLOCKING_STATUSES),
-                    checkIn, checkOut);
+                            property.getId(), type.getId(), BLOCKING_STATUSES));
+            if (bookingHoldRepository != null) {
+                demands.addAll(bookingHoldRepository.findActiveDemandIntervals(
+                        property.getId(), type.getId(), Instant.now()));
+            }
+            long occupied = maxOverlappingUnits(demands, checkIn, checkOut);
             result.add(new RoomAvailability(type.getCode(), type.getName(),
                     type.getBaseOccupancy(), type.getMaxOccupancy(),
                     Math.max(0, count - occupied)));
