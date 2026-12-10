@@ -36,6 +36,7 @@ class PublicBookingApprovedRateIntegrationTest {
     @Autowired private PublicBookingApprovedRateService rates;
     @Autowired private PublicBookingApprovedQuoteService quotes;
     @Autowired private PublicBookingCheckoutPreparationService checkouts;
+    @Autowired private PublicBookingIdempotentCheckoutService idempotent;
     @Autowired private PublicBookingHoldService holdService;
     @Autowired private RoomRepository rooms;
     @Autowired private PublicBookingQuoteSigner quoteSigner;
@@ -114,6 +115,7 @@ class PublicBookingApprovedRateIntegrationTest {
             } finally {
                 admin.execute("ALTER TABLE public_booking_nightly_tariffs ENABLE TRIGGER trg_approved_booking_tariff_guard");
             }
+            admin.update("DELETE FROM public_booking_checkout_sessions WHERE property_id = ?", property);
             admin.update("DELETE FROM public_booking_holds WHERE property_id = ?", property);
             rooms.deleteAll(rooms.findByPropertyId(property));
             types.deleteAll(types.findByPropertyId(property));
@@ -184,6 +186,67 @@ class PublicBookingApprovedRateIntegrationTest {
                 start, start.plusDays(2), 3, 1,
                 PublicBookingPaymentAmounts.Selection.FULL)
                 .payment().payableNow()).isEqualByComparingTo("2960.00");
+    }
+
+    @Test
+    void repeatedCheckoutKeyReturnsSameHoldAndOriginalThirtyPercentPrice() {
+        LocalDate start = LocalDate.of(2027, 1, 3);
+        approveNight(start, "1000.00", "5.000");
+        approveNight(start.plusDays(1), "1500.00", "0.000");
+        String key = "checkout-replay-test-key-2026";
+
+        var first = idempotent.prepare(property, roomType, "ROOM_ONLY", start,
+                start.plusDays(2), 3, 1,
+                PublicBookingPaymentAmounts.Selection.ADVANCE, key);
+        var replay = idempotent.prepare(property, roomType, "ROOM_ONLY", start,
+                start.plusDays(2), 3, 1,
+                PublicBookingPaymentAmounts.Selection.ADVANCE, key);
+        assertThat(replay.holdId()).isEqualTo(first.holdId());
+        assertThat(replay.signedQuote()).isEqualTo(first.signedQuote());
+        assertThat(replay.payment().payableNow()).isEqualByComparingTo("888.00");
+        assertThat(replay.payment().payableAfterCheckIn()).isEqualByComparingTo("2072.00");
+
+        Integer sessionCount = appJdbc.queryForObject(
+                "SELECT count(*) FROM public_booking_checkout_sessions WHERE property_id = ?",
+                Integer.class, property);
+        assertThat(sessionCount).isEqualTo(1);
+        assertThatThrownBy(() -> idempotent.prepare(property, roomType,
+                "ROOM_ONLY", start, start.plusDays(2), 3, 1,
+                PublicBookingPaymentAmounts.Selection.FULL, key))
+                .isInstanceOf(com.homestay.pms_backend.exception.BusinessValidationException.class)
+                .hasMessageContaining("Idempotency");
+        holdService.release(first.signedQuote(), property);
+        assertThatThrownBy(() -> idempotent.prepare(property, roomType,
+                "ROOM_ONLY", start, start.plusDays(2), 3, 1,
+                PublicBookingPaymentAmounts.Selection.ADVANCE, key))
+                .isInstanceOf(com.homestay.pms_backend.exception.BusinessValidationException.class)
+                .hasMessageContaining("no longer active");
+    }
+
+    @Test
+    void simultaneousRetriesWithSameKeyProduceOnlyOneHold() throws Exception {
+        LocalDate start = LocalDate.of(2027, 1, 3);
+        approveNight(start, "1290.00", "0.000");
+        String key = "simultaneous-checkout-key-2026";
+        var barrier = new java.util.concurrent.CyclicBarrier(2);
+        try (var pool = java.util.concurrent.Executors.newFixedThreadPool(2)) {
+            java.util.concurrent.Callable<PublicBookingCheckoutPreparationService.CheckoutPreparation> task =
+                    () -> {
+                        barrier.await(10, java.util.concurrent.TimeUnit.SECONDS);
+                        return idempotent.prepare(property, roomType, "ROOM_ONLY",
+                                start, start.plusDays(1), 2, 1,
+                                PublicBookingPaymentAmounts.Selection.FULL, key);
+                    };
+            var a = pool.submit(task);
+            var b = pool.submit(task);
+            var first = a.get(25, java.util.concurrent.TimeUnit.SECONDS);
+            var second = b.get(25, java.util.concurrent.TimeUnit.SECONDS);
+            assertThat(second.holdId()).isEqualTo(first.holdId());
+            assertThat(second.signedQuote()).isEqualTo(first.signedQuote());
+        }
+        assertThat(appJdbc.queryForObject(
+                "SELECT count(*) FROM public_booking_checkout_sessions WHERE property_id = ?",
+                Integer.class, property)).isEqualTo(1);
     }
 
     @Test
