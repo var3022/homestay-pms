@@ -42,7 +42,8 @@ class StaffAuthDatabaseFoundationIntegrationTest {
     private static final String CLEAN_VALIDATION_DB_URL = "jdbc:postgresql://localhost:5433/v8_clean_validation_db";
     private static final String DISPOSABLE_DB_URL = "jdbc:postgresql://localhost:5433/v7_disposable_db";
     private static final String ADMIN_USER = "pms_admin";
-    private static final String ADMIN_PASS = "disposable_pass";
+    private static final String ADMIN_PASS = java.util.Objects.requireNonNull(
+            System.getenv("TEST_FLYWAY_PASSWORD"), "TEST_FLYWAY_PASSWORD required for isolated tests");
 
     @org.junit.jupiter.api.AfterEach
     void cleanUpCreatedTestUsers() {
