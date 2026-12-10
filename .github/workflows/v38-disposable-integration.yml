@@ -26,9 +26,32 @@ jobs:
           git config user.email "v38-ci@users.noreply.github.com"
           git fetch origin development/v30-reconciliation
           if ! git merge --no-commit --no-ff origin/development/v30-reconciliation; then
-            echo "::error::V38 combined source has merge conflicts; no remote branches changed."
-            git diff --name-only --diff-filter=U
-            exit 1
+            echo "Temporary merge had conflicts; inspecting exact paths."
+            mapfile -t conflicts < <(git diff --name-only --diff-filter=U)
+            printf 'Conflicting paths: %s\\n' "${conflicts[@]}"
+            expected="backend/src/main/resources/application.properties"
+            if [ "${#conflicts[@]}" -ne 1 ] || [ "${conflicts[0]}" != "$expected" ]; then
+              echo "::error::Unexpected conflicts; refusing automatic resolution."
+              exit 1
+            fi
+            # Stage 2 is booking + website, stage 3 is finance.
+            git show ":2:$expected" > "$expected"
+            finance_tail="$(git show ":3:$expected" | sed -n '/^# Dedicated finalization SQL connection/,$p')"
+            if [ -z "$finance_tail" ]; then
+              echo "::error::Expected finance configuration section missing."
+              exit 1
+            fi
+            if grep -q '^reconciliation.datasource.enabled=' "$expected"; then
+              echo "::error::Finance configuration already exists; manual review required."
+              exit 1
+            fi
+            printf '\\n%s\\n' "$finance_tail" >> "$expected"
+            git add "$expected"
+            if [ -n "$(git diff --name-only --diff-filter=U)" ]; then
+              echo "::error::Unresolved conflicts remain."
+              exit 1
+            fi
+            echo "Resolved only shared configuration file in temporary CI workspace."
           fi
           echo "Temporary merge succeeded. This source exists in the CI runner only."
           git status --short
