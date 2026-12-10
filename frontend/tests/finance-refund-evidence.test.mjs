@@ -2,6 +2,9 @@ import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
 import { GET as getRefundEvidence } from "../src/app/api/properties/[propertyId]/finance/refund-requests/route.ts";
+import { POST as requestRefund } from "../src/app/api/properties/[propertyId]/finance/refund-requests/advance/route.ts";
+import { POST as reviewRefund } from "../src/app/api/properties/[propertyId]/finance/refund-requests/[requestId]/review/route.ts";
+
 import { encryptSession } from "../src/lib/auth/session.ts";
 import { getSessionCookieName } from "../src/lib/auth/cookies.ts";
 
@@ -68,6 +71,63 @@ describe("Finance refund evidence proxy remains read-only and property-scoped", 
     assert.equal(response.status, 200);
     assert.deepEqual(await response.json(), []);
     assert.equal(lastUrl, `/api/v1/properties/${PROP}/finance/refund-requests`);
+    assert.equal(authHeader, "Bearer refund-audit-session-token");
+  });
+
+  it("rejects invalid request or review routing and missing advance idempotency", async () => {
+    const ck = await cookie();
+    const invalid = await requestRefund(new Request(url + "/advance", {
+      method: "POST", headers: { cookie: ck, origin: "http://localhost:3000" },
+      body: "{}",
+    }), context());
+    assert.equal(invalid.status, 400);
+
+    const bad = await reviewRefund(new Request(url + "/invalid/review", {
+      method: "POST", headers: { cookie: ck, origin: "http://localhost:3000" },
+      body: "{}",
+    }), { params: Promise.resolve({ propertyId: PROP, requestId: "invalid" }) });
+    assert.equal(bad.status, 400);
+
+    const requestId = "33333333-3333-4333-8333-333333333333";
+    const override = await reviewRefund(new Request(url + "/" + requestId + "/review?propertyId=" + OTHER, {
+      method: "POST", headers: { cookie: ck, origin: "http://localhost:3000" },
+      body: "{}",
+    }), { params: Promise.resolve({ propertyId: PROP, requestId }) });
+    assert.equal(override.status, 400);
+  });
+
+  it("maintains CSRF, session and backend enforcement for advance and review commands", async () => {
+    const requestId = "33333333-3333-4333-8333-333333333333";
+    const ctxReview = { params: Promise.resolve({ propertyId: PROP, requestId }) };
+    const ck = await cookie();
+    const unauth = await requestRefund(new Request(url + "/advance", {
+      method: "POST", headers: { "Idempotency-Key": "refund-key-123" },
+      body: "{}",
+    }), context());
+    assert.equal(unauth.status, 401);
+
+    const hostile = await requestRefund(new Request(url + "/advance", {
+      method: "POST", headers: { cookie: ck, origin: "https://hostile.example", "Idempotency-Key": "refund-key-123" },
+      body: "{}",
+    }), context());
+    assert.equal(hostile.status, 403);
+
+    status = 403;
+    const denied = await reviewRefund(new Request(url + "/" + requestId + "/review", {
+      method: "POST", headers: { cookie: ck, origin: "http://localhost:3000", "Content-Type": "application/json" },
+      body: JSON.stringify({ decision: "APPROVED" }),
+    }), ctxReview);
+    assert.equal(denied.status, 403);
+    assert.equal(lastUrl, `/api/v1/properties/${PROP}/finance/refund-requests/${requestId}/review`);
+
+    status = 200;
+    const posted = await requestRefund(new Request(url + "/advance", {
+      method: "POST", headers: { cookie: ck, origin: "http://localhost:3000",
+        "Content-Type": "application/json", "Idempotency-Key": "refund-key-123" },
+      body: JSON.stringify({ amount: "200.00", originalAdvanceReceiptId: requestId }),
+    }), context());
+    assert.equal(posted.status, 200);
+    assert.equal(lastUrl, `/api/v1/properties/${PROP}/finance/refund-requests/advance`);
     assert.equal(authHeader, "Bearer refund-audit-session-token");
   });
 });
