@@ -38,3 +38,7 @@ Codex's latest `la-vivante-ops` checkpoint reported 51 targeted finance tests, 1
 6. Keep deployment, production migrations and public payment/availability switches disabled until separate acceptance gates.
 
 Do not deploy or merge a production branch based solely on this audit.
+
+## Updated isolated regression evidence — 10 December 2026
+
+CI run [48558512607](https://github.com/var3022/homestay-pms/actions/runs/48558512607) on commit `43db4fa71a8b6dedc971458be4799e4de64185df` passed **all 1,325 backend tests with zero failures, zero errors and one skipped test**. The combined PostgreSQL finance/booking tests, V1–V42 Flyway migrations, synthetic Spring/MockMvc guest-lifecycle acceptance, finance contribution/expense/asset tests, staff authorization and frontend validation also passed. V38–V42 repair the discovered direct-finance-audit permission mismatch by using restricted database-generated audit triggers. This evidence is **not** proof of actual browser financial posting, production hosting, OTA synchronization, or refund readiness; all corresponding launch blocks above remain in force.
