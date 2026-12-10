@@ -711,11 +711,11 @@ DECLARE
 BEGIN
     v_idem := btrim(COALESCE(p_idempotency_key, ''));
     IF char_length(v_idem) = 0 OR char_length(v_idem) > 128 THEN
-        RAISE EXCEPTION 'Valid finalization idempotency key is required';
+        RAISE EXCEPTION 'Valid finalization idempotency key is required' USING ERRCODE = 'PMS01';
     END IF;
     v_actor := btrim(COALESCE(p_actor, ''));
     IF char_length(v_actor) = 0 OR char_length(v_actor) > 100 THEN
-        RAISE EXCEPTION 'Valid finalization actor is required';
+        RAISE EXCEPTION 'Valid finalization actor is required' USING ERRCODE = 'PMS01';
     END IF;
 
     -- Level 1: Lock property_financial_settings (serializes against V7 FOR SHARE postings/reversals)
@@ -724,7 +724,7 @@ BEGIN
     WHERE pfs.property_id = p_property_id
     FOR UPDATE;
     IF NOT FOUND THEN
-        RAISE EXCEPTION 'Property financial settings not found for property %', p_property_id;
+        RAISE EXCEPTION 'Property financial settings not found for property %', p_property_id USING ERRCODE = 'PMS01';
     END IF;
 
     -- Level 2: Lock finance_bank_accounts
@@ -735,7 +735,7 @@ BEGIN
       AND ba.property_id = p_property_id
     FOR UPDATE;
     IF NOT FOUND THEN
-        RAISE EXCEPTION 'Bank account % not found for property %', p_bank_account_id, p_property_id;
+        RAISE EXCEPTION 'Bank account % not found for property %', p_bank_account_id, p_property_id USING ERRCODE = 'PMS01';
     END IF;
 
     -- Level 3: Lock session
@@ -747,7 +747,7 @@ BEGIN
       AND s.bank_account_id = p_bank_account_id
     FOR UPDATE;
     IF NOT FOUND THEN
-        RAISE EXCEPTION 'Reconciliation session % not found for bank account %', p_session_id, p_bank_account_id;
+        RAISE EXCEPTION 'Reconciliation session % not found for bank account %', p_session_id, p_bank_account_id USING ERRCODE = 'PMS01';
     END IF;
 
     -- Idempotent replay check
@@ -765,11 +765,11 @@ BEGIN
     END IF;
 
     IF NOT v_bank.is_active THEN
-        RAISE EXCEPTION 'Cannot finalize reconciliation session % for inactive bank account %', p_session_id, p_bank_account_id;
+        RAISE EXCEPTION 'Cannot finalize reconciliation session % for inactive bank account %', p_session_id, p_bank_account_id USING ERRCODE = 'PMS01';
     END IF;
 
     IF v_sess.gl_account_id <> v_bank.gl_account_id OR v_sess.currency <> v_bank.currency THEN
-        RAISE EXCEPTION 'Session % GL account or currency does not match bank account %', p_session_id, p_bank_account_id;
+        RAISE EXCEPTION 'Session % GL account or currency does not match bank account %', p_session_id, p_bank_account_id USING ERRCODE = 'PMS01';
     END IF;
 
     -- Prior finalized period continuity
@@ -785,11 +785,11 @@ BEGIN
     IF FOUND THEN
         IF v_sess.period_start <> (v_prev.period_end + 1) THEN
             RAISE EXCEPTION 'Session % period_start % must immediately follow prior finalized period_end %',
-                p_session_id, v_sess.period_start, v_prev.period_end;
+                p_session_id, v_sess.period_start, v_prev.period_end USING ERRCODE = 'PMS01';
         END IF;
         IF v_sess.statement_opening_balance <> v_prev.statement_closing_balance THEN
             RAISE EXCEPTION 'Session % statement_opening_balance (%) must equal prior finalized closing (%)',
-                p_session_id, v_sess.statement_opening_balance, v_prev.statement_closing_balance;
+                p_session_id, v_sess.statement_opening_balance, v_prev.statement_closing_balance USING ERRCODE = 'PMS01';
         END IF;
     END IF;
 
@@ -806,15 +806,15 @@ BEGIN
     LOOP
         v_imp_count := v_imp_count + 1;
         IF v_imp.status <> 'SEALED' OR v_imp.currency <> v_sess.currency THEN
-            RAISE EXCEPTION 'Attached import % is not SEALED or has mismatched currency', v_imp.id;
+            RAISE EXCEPTION 'Attached import % is not SEALED or has mismatched currency', v_imp.id USING ERRCODE = 'PMS01';
         END IF;
         IF v_imp.statement_from <> v_expected_from THEN
             RAISE EXCEPTION 'Statement coverage gap/overlap at import % (expected %, got %)',
-                v_imp.id, v_expected_from, v_imp.statement_from;
+                v_imp.id, v_expected_from, v_imp.statement_from USING ERRCODE = 'PMS01';
         END IF;
         IF v_imp.opening_balance <> v_expected_opening THEN
             RAISE EXCEPTION 'Statement balance continuity mismatch at import % (expected %, got %)',
-                v_imp.id, v_expected_opening, v_imp.opening_balance;
+                v_imp.id, v_expected_opening, v_imp.opening_balance USING ERRCODE = 'PMS01';
         END IF;
         v_expected_from := v_imp.statement_to + 1;
         v_expected_opening := v_imp.closing_balance;
@@ -824,7 +824,7 @@ BEGIN
 
     IF v_imp_count = 0 OR v_last_to <> v_sess.period_end OR v_last_closing <> v_sess.statement_closing_balance THEN
         RAISE EXCEPTION 'Session % attached statement imports do not continuously cover %..% with closing %',
-            p_session_id, v_sess.period_start, v_sess.period_end, v_sess.statement_closing_balance;
+            p_session_id, v_sess.period_start, v_sess.period_end, v_sess.statement_closing_balance USING ERRCODE = 'PMS01';
     END IF;
 
     -- Verify all claimed matches are DRAFT_CONFIRMED and valid
@@ -850,7 +850,7 @@ BEGIN
           )
       );
     IF v_bad_matches > 0 THEN
-        RAISE EXCEPTION 'Session % contains invalid or ineligible match claims', p_session_id;
+        RAISE EXCEPTION 'Session % contains invalid or ineligible match claims', p_session_id USING ERRCODE = 'PMS01';
     END IF;
 
     -- Verify no unclaimed DRAFT_CONFIRMED matches exist on attached statement lines
@@ -870,7 +870,7 @@ BEGIN
             AND sm.match_id = m.id
       );
     IF v_unclaimed_matches > 0 THEN
-        RAISE EXCEPTION 'Session % has unclaimed active V28 matches on attached statement lines', p_session_id;
+        RAISE EXCEPTION 'Session % has unclaimed active V28 matches on attached statement lines', p_session_id USING ERRCODE = 'PMS01';
     END IF;
 
     -- Statement line completeness, unposted fees/interest, disputes, and duplicate evidence checks
@@ -896,7 +896,7 @@ BEGIN
           OR dc.classification IN ('UNRECORDED_BANK_CREDIT', 'UNRECORDED_BANK_DEBIT', 'BANK_ERROR_DISPUTED', 'DUPLICATE_CONFIRMED_IMPORT_ERROR')
       );
     IF v_bad_stmt > 0 THEN
-        RAISE EXCEPTION 'Session % has unclassified statement lines, unposted bank fees/interest, or disputed/duplicate errors', p_session_id;
+        RAISE EXCEPTION 'Session % has unclassified statement lines, unposted bank fees/interest, or disputed/duplicate errors', p_session_id USING ERRCODE = 'PMS01';
     END IF;
 
     SELECT COUNT(*)
@@ -918,7 +918,7 @@ BEGIN
       ) > 1
       AND COALESCE(dc.classification, '') <> 'DUPLICATE_CONFIRMED_LEGITIMATE';
     IF v_unresolved_dup > 0 THEN
-        RAISE EXCEPTION 'Session % has unresolved duplicate statement evidence warnings', p_session_id;
+        RAISE EXCEPTION 'Session % has unresolved duplicate statement evidence warnings', p_session_id USING ERRCODE = 'PMS01';
     END IF;
 
     -- GL line completeness (excluding previously finalized matches and current session matches)
@@ -952,7 +952,7 @@ BEGIN
           OR dc.classification = 'GL_ERROR_DISPUTED'
       );
     IF v_bad_gl > 0 THEN
-        RAISE EXCEPTION 'Session % has unclassified or disputed bank GL journal lines up to %', p_session_id, v_sess.period_end;
+        RAISE EXCEPTION 'Session % has unclassified or disputed bank GL journal lines up to %', p_session_id, v_sess.period_end USING ERRCODE = 'PMS01';
     END IF;
 
     -- Reversal pair symmetry check (every REVERSAL_UNMATCHED_GL must point to a symmetric REVERSAL_UNMATCHED_GL with no active bank match)
@@ -978,7 +978,7 @@ BEGIN
           )
       );
     IF v_bad_rev > 0 THEN
-        RAISE EXCEPTION 'Session % has asymmetric REVERSAL_UNMATCHED_GL pair classifications', p_session_id;
+        RAISE EXCEPTION 'Session % has asymmetric REVERSAL_UNMATCHED_GL pair classifications', p_session_id USING ERRCODE = 'PMS01';
     END IF;
 
     -- Recompute live GL balance and reconciliation math
@@ -1011,7 +1011,7 @@ BEGIN
     v_adj_bank := v_sess.statement_closing_balance + v_dit_total - v_unp_total;
     v_diff := v_adj_bank - v_book_balance;
     IF v_diff <> 0.00 THEN
-        RAISE EXCEPTION 'Reconciled difference must be 0.00 to finalize session % (computed %)', p_session_id, v_diff;
+        RAISE EXCEPTION 'Reconciled difference must be 0.00 to finalize session % (computed %)', p_session_id, v_diff USING ERRCODE = 'PMS01';
     END IF;
 
     -- Finalize claimed V28 matches
@@ -1073,7 +1073,7 @@ BEGIN
 
             IF NOT FOUND OR v_draft_class.classification <> v_oi.classification
                OR (v_draft_class.paired_journal_line_id IS DISTINCT FROM v_oi.paired_journal_line_id) THEN
-                RAISE EXCEPTION 'Prior outstanding item % must be cleared or carried forward with matching classification', v_oi.id;
+                RAISE EXCEPTION 'Prior outstanding item % must be cleared or carried forward with matching classification', v_oi.id USING ERRCODE = 'PMS01';
             END IF;
 
             v_new_oi_id := gen_random_uuid();
