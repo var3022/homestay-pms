@@ -50,4 +50,17 @@ jobs:
           grep -qi "La Vivante Homestay" /tmp/la-vivante-home.html
           grep -qi "La Vivante Homestay" /tmp/la-vivante-rooms.html
           grep -qi "La Vivante Homestay" /tmp/la-vivante-contact.html
-
+      - name: Verify five authentic room photos are reachable
+        run: |
+          set -euo pipefail
+          photos=(
+            'https://lavivantegroups.com/images/property/rooms/room-003/standardroom003-1--heic-card.webp'
+            'https://lavivantegroups.com/images/property/rooms/room-102/deluxeroom102-1--heic-card.webp'
+            'https://lavivantegroups.com/images/property/rooms/room-203/premierroom203-1--heic-card.webp'
+            'https://lavivantegroups.com/images/property/rooms/room-101/premierwithbalconyroom101-1--jpg-card.webp'
+            'https://lavivantegroups.com/images/property/rooms/room-103/familyroom103-1--heic-card.webp'
+          )
+          for index in "${!photos[@]}"; do
+            curl -fsSL --retry 2 --connect-timeout 10 --max-time 40 "${photos[$index]}" -o "/tmp/la-vivante-photo-$index.webp"
+            test "$(file -b --mime-type "/tmp/la-vivante-photo-$index.webp")" = "image/webp"
+          done
