@@ -169,6 +169,26 @@ all migrations in that order against disposable PostgreSQL. Do not
 merge or apply to live databases until production Flyway history is
 reviewed and V30 security prerequisites are met.
 
+## Server-approved checkout preparation — internal transaction only
+
+`PublicBookingCheckoutPreparationService` now combines the approved nightly
+tariff price, the customer's permitted 30%/full payment choice, a signed LVQ2
+quote, and an expiring V34 inventory hold in **one Spring transaction**.
+A hold conflict prevents the backend from returning a checkout preparation;
+the database transaction rolls back any incomplete state. The caller must
+provide trusted property/room-type identities resolved by the backend.
+
+Verified tests cover the 30% amount and remaining balance, quote identity,
+release and second-customer last-room failure against disposable PostgreSQL.
+No customer HTTP endpoint has been exposed.
+
+**Unresolved critical safety requirements:** this is not durable checkout
+idempotency (a repeated new quote gets a fresh ID), not a persisted tariff
+snapshot, and not a reservation or payment. The next release must bind a
+durable checkout session/idempotency key, a verified payer, one payment
+provider order and a single final reservation. Verify and consume the hold
+under the same room-type lock before confirming and recording money.
+
 ## Remaining tasks for genuine instant booking
 
 1. **Authoritative server-side rates:** effective-date tariff and package
