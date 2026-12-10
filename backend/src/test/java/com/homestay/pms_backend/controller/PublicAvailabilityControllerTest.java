@@ -75,12 +75,14 @@ class PublicAvailabilityControllerTest {
         when(reservations.findActiveDemandIntervals(eq(propertyId), eq(typeId), anyList()))
                 .thenReturn(List.<Object[]>of(new Object[]{start, end, 1L}));
         var controller = new PublicAvailabilityController(
-                properties, types, rooms, reservations, "LV_TEST", 40);
+                properties, types, rooms, reservations, "LV_TEST", 30);
 
         var response = controller.getAvailability(start, end);
         assertThat(response.getStatusCode().value()).isEqualTo(200);
         assertThat(response.getHeaders().getCacheControl()).contains("no-store");
         assertThat(response.getBody().instantBookingEnabled()).isFalse();
+        assertThat(response.getBody().paymentTerms().advancePercent()).isEqualTo(30);
+        assertThat(response.getBody().paymentTerms().remainingPercent()).isEqualTo(70);
         assertThat(response.getBody().rooms()).hasSize(1);
         assertThat(response.getBody().rooms().get(0).availableUnits()).isEqualTo(2);
         verify(properties).findByCode("LV_TEST");
@@ -104,7 +106,7 @@ class PublicAvailabilityControllerTest {
         PropertyRepository properties = mock(PropertyRepository.class);
         var controller = new PublicAvailabilityController(
                 properties, mock(RoomTypeRepository.class),
-                mock(RoomRepository.class), mock(ReservationRoomRepository.class), "LV_TEST", 40);
+                mock(RoomRepository.class), mock(ReservationRoomRepository.class), "LV_TEST", 30);
         LocalDate start = LocalDate.now(ZoneId.of("Asia/Kolkata"));
         org.assertj.core.api.Assertions.assertThatThrownBy(
                 () -> controller.getAvailability(start, start))

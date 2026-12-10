@@ -12,10 +12,10 @@ class PublicBookingPaymentPolicyTest {
 
     @Test
     void exactlyThreeCalendarDaysAllowsAdvanceOrFullPayment() {
-        var terms = PublicBookingPaymentPolicy.forCheckIn(TODAY, TODAY.plusDays(3), 40);
+        var terms = PublicBookingPaymentPolicy.forCheckIn(TODAY, TODAY.plusDays(3), 30);
         assertThat(terms.choice()).isEqualTo(PublicBookingPaymentPolicy.PaymentChoice.ADVANCE_OR_FULL);
-        assertThat(terms.advancePercent()).isEqualTo(40);
-        assertThat(terms.remainingPercent()).isEqualTo(60);
+        assertThat(terms.advancePercent()).isEqualTo(30);
+        assertThat(terms.remainingPercent()).isEqualTo(70);
         assertThat(terms.daysUntilCheckIn()).isEqualTo(3);
         assertThat(terms.paymentRequiredForConfirmation()).isTrue();
     }
@@ -23,7 +23,7 @@ class PublicBookingPaymentPolicyTest {
     @Test
     void twoDaysOrSameDayRequiresFullPayment() {
         for (int days = 0; days < 3; days++) {
-            var terms = PublicBookingPaymentPolicy.forCheckIn(TODAY, TODAY.plusDays(days), 40);
+            var terms = PublicBookingPaymentPolicy.forCheckIn(TODAY, TODAY.plusDays(days), 30);
             assertThat(terms.choice()).isEqualTo(PublicBookingPaymentPolicy.PaymentChoice.FULL_ONLY);
             assertThat(terms.advancePercent()).isEqualTo(100);
             assertThat(terms.remainingPercent()).isZero();

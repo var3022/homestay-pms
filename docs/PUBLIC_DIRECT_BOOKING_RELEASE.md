@@ -58,8 +58,9 @@ booking**, not an arbitrary fixed 72-hour window:
   **advance** or pay **100%** now. The remainder is due after check-in.
 - Check-in 0, 1 or 2 calendar days later: **100%** is required to confirm.
 - Enquiry remains available in both cases.
-- If `PUBLIC_BOOKING_ADVANCE_PERCENT` has not been approved and configured
-  to a value 1-99, partial payment is disabled (full payment only).
+- The approved La Vivante default is **30% advance and 70% after check-in**.
+  `PUBLIC_BOOKING_ADVANCE_PERCENT` defaults to `30` but can be overridden
+  with explicit owner authorization; an invalid value disables partial payment.
 - All totals, tax, payment amounts, and the status transition must be validated
   again on the **server**. These response terms are explanatory only.
 
