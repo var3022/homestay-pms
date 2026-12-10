@@ -67,6 +67,22 @@ booking**, not an arbitrary fixed 72-hour window:
 The frontend presents these terms when live inventory is available; secure
 checkout itself is **not yet connected** and instant booking remains disabled.
 
+## Signed quote integrity primitive — built but not activated
+
+`PublicBookingQuoteSigner` signs a short-lived (maximum 15-minute),
+property-scoped quote containing the selected room type, stay dates,
+quantity, INR total, payment choice, amount payable now and balance due.
+Signature verification rejects tampered bytes, expired tokens and cross-property
+use. It deliberately contains no guest PII.
+
+This **does not establish a trusted tariff** by itself and cannot prevent
+duplicate booking without persistence. A quote must only be issued *after*
+a server-side, approved tariff/tax calculation, and before payment the
+booking transaction must independently revalidate inventory, quote identity,
+payment policy, hold expiry and verified gateway capture. A signing secret
+must never be exposed to browser code or logs. There is intentionally no
+public quote-issuance endpoint and no payment call yet.
+
 ## Remaining tasks for genuine instant booking
 
 1. **Authoritative server-side rates:** effective-date tariff and package
