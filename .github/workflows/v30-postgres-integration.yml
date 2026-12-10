@@ -14,6 +14,7 @@ on:
 jobs:
   integration:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     services:
       postgres:
         image: postgres:16
@@ -71,7 +72,7 @@ jobs:
           ALTER SCHEMA public OWNER TO pms_admin;
           GRANT USAGE ON SCHEMA public TO pms_app, pms_auth, pms_finance_admin, pms_recon;
           SQL
-      - name: Apply V1-V30 migration SQL to disposable database
+      - name: Apply all versioned migration SQL to disposable database
         env:
           PGUSER: pms_admin
           PGPASSWORD: ci_admin_only
@@ -89,6 +90,6 @@ jobs:
           psql -v ON_ERROR_STOP=1 -f scripts/roles_and_grants.sql >/dev/null
           psql -v ON_ERROR_STOP=1 -f scripts/post_v9_grants.sql >/dev/null
           psql -v ON_ERROR_STOP=1 -f scripts/post_v10_grants.sql >/dev/null
-      - name: Run isolated finalization integration test
+      - name: Run isolated bank import, reconciliation and finalization integration tests
         working-directory: backend
-        run: mvn -B -ntp -Dtest=FinanceBankReconciliationFinalizationIntegrationTest test
+        run: mvn -B -ntp '-Dtest=FinanceBankAccountIntegrationTest,FinanceBankStatementImportIntegrationTest,FinanceBankReconciliationMatchingIntegrationTest,FinanceBankReconciliationSessionIntegrationTest,FinanceBankReconciliationFinalizationIntegrationTest' test
