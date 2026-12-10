@@ -226,12 +226,7 @@ public class FixedAssetServiceImpl implements FixedAssetService {
 
         PropertyAssetPolicy saved = policyRepository.saveAndFlush(policy);
 
-        String auditPayload = String.format(
-                "{\"policyVersion\":%d,\"capitalizationStatus\":\"%s\",\"taxBasisStatus\":\"%s\",\"effectiveDate\":\"%s\",\"supportingPolicyReference\":\"%s\"}",
-                saved.getPolicyVersion(), saved.getCapitalizationStatus(), saved.getTaxBasisStatus(),
-                saved.getEffectiveDate(), escapeJson(policyRef)
-        );
-        insertFinanceAuditEvent(property.getId(), "FIXED_ASSET_POLICY_APPROVED", "PROPERTY_ASSET_POLICY", saved.getId(), auditPayload, actor);
+        // V42 database trigger writes the immutable audit record for this mutation.
 
         if (idempotencyService != null && claimOutcome instanceof ClaimOutcome.Claimed claimed) {
             idempotencyService.completeClaim(claimed.claimId(), saved.getId(), 201);
@@ -574,11 +569,7 @@ public class FixedAssetServiceImpl implements FixedAssetService {
             throw dive;
         }
 
-        String auditPayload = String.format(
-                "{\"assetCode\":\"%s\",\"category\":\"%s\",\"acquisitionMethod\":\"%s\",\"acquisitionCost\":%s,\"policyVersion\":%d,\"journalEntryNumber\":\"%s\"}",
-                assetCode, request.getAssetCategory(), request.getAcquisitionMethod(), cost, activePolicy.getPolicyVersion(), journalEntryNumber
-        );
-        insertFinanceAuditEvent(property.getId(), "FIXED_ASSET_REGISTERED", "FIXED_ASSET", saved.getId(), auditPayload, actor);
+        // V42 database trigger writes the immutable audit record for this mutation.
 
         if (idempotencyService != null && claimOutcome instanceof ClaimOutcome.Claimed claimed) {
             idempotencyService.completeClaim(claimed.claimId(), saved.getId(), 201);
@@ -641,6 +632,10 @@ public class FixedAssetServiceImpl implements FixedAssetService {
                 ? request.getOperationalStatus()
                 : oldStatus;
 
+        String actor = resolveCurrentActor();
+        jdbcTemplate.queryForObject(
+                "SELECT set_config('pms.audit_actor', ?, true)", String.class, actor
+        );
         jdbcTemplate.update("""
                 UPDATE fixed_assets
                 SET asset_name = ?,
@@ -653,14 +648,7 @@ public class FixedAssetServiceImpl implements FixedAssetService {
                 newName, newDesc, newRoomId, newLocation, newStatus.name(), asset.getId(), propertyId
         );
 
-        String actor = resolveCurrentActor();
-        String auditPayload = String.format(
-                "{\"assetCode\":\"%s\",\"old\":{\"assetName\":\"%s\",\"description\":\"%s\",\"roomId\":\"%s\",\"locationLabel\":\"%s\",\"operationalStatus\":\"%s\"},\"new\":{\"assetName\":\"%s\",\"description\":\"%s\",\"roomId\":\"%s\",\"locationLabel\":\"%s\",\"operationalStatus\":\"%s\"}}",
-                asset.getAssetCode(),
-                escapeJson(oldName), escapeJson(oldDesc), oldRoomId, escapeJson(oldLocation), oldStatus,
-                escapeJson(newName), escapeJson(newDesc), newRoomId, escapeJson(newLocation), newStatus
-        );
-        insertFinanceAuditEvent(propertyId, "FIXED_ASSET_OPERATIONAL_UPDATED", "FIXED_ASSET", asset.getId(), auditPayload, actor);
+        // V42 database trigger writes the immutable audit record for this mutation.
 
         FixedAssetResponse response = mapper.toAssetResponse(asset);
         response.setAssetName(newName);
@@ -757,23 +745,6 @@ public class FixedAssetServiceImpl implements FixedAssetService {
             String msg = dae.getMostSpecificCause() != null ? dae.getMostSpecificCause().getMessage() : dae.getMessage();
             throw new BusinessValidationException("Journal posting failed: " + msg);
         }
-    }
-
-    private void insertFinanceAuditEvent(
-            UUID propertyId,
-            String eventType,
-            String aggregateType,
-            UUID aggregateId,
-            String payloadJson,
-            String performedBy
-    ) {
-        jdbcTemplate.update("""
-                INSERT INTO finance_audit_events (
-                    property_id, event_type, aggregate_type, aggregate_id, payload, performed_by
-                ) VALUES (?, ?, ?, ?, ?::jsonb, ?)
-                """,
-                propertyId, eventType, aggregateType, aggregateId, payloadJson, performedBy
-        );
     }
 
     private String validateIdempotencyKey(String idempotencyKey) {
