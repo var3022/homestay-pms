@@ -189,6 +189,37 @@ durable checkout session/idempotency key, a verified payer, one payment
 provider order and a single final reservation. Verify and consume the hold
 under the same room-type lock before confirming and recording money.
 
+## V36 durable checkout idempotency — internal only
+
+`V36__create_public_checkout_sessions.sql` creates a property-scoped
+checkout session keyed by the SHA-256 digest of a caller's idempotency key
+(16–128 URL-safe characters); the raw key is not stored. The session records
+an immutable request fingerprint and the exact signed quote, room hold ID,
+split-payment amounts, tax components and expiration. It contains **no guest
+PII or gateway/card information**. The constrained application role may
+read/create/update sessions but may not delete them.
+
+`PublicBookingIdempotentCheckoutService` inserts the unique key before
+calling the approved-rate quote-to-hold transaction. Conflicting parallel
+inserts serialize in PostgreSQL. Matching retries return the original quote,
+hold, amount breakdown and expiry **without making another hold**. A changed
+request using the same key, an expired/released hold, or an invalid token
+fails closed. Errors roll back the idempotency row and any uncommitted holds.
+This also prevents users from converting a failed payment into a new hold
+under the same idempotency key without a new booking attempt.
+
+The signed quote expiry is normalized to whole seconds so the persisted
+snapshot matches the HMAC-protected token exactly.
+
+**Limits:** This is not a payment idempotency key, not verified guest
+ownership, not a rate-version audit snapshot, and not a booking
+confirmation. Future checkout must bind one authenticated/verified guest,
+one trusted payment provider order and one reservation ID to the session
+with the same locking and uniqueness rules, and safely handle payments
+arriving after a hold expires. Do not expose this service via public HTTP
+until rate approvals, guest consent/abuse controls and payment callbacks
+are implemented and production-like failure tests pass.
+
 ## Remaining tasks for genuine instant booking
 
 1. **Authoritative server-side rates:** effective-date tariff and package
