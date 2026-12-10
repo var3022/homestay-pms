@@ -751,19 +751,19 @@ class GuestArCollectionIntegrationTest {
     private void cleanupTestData() {
         if (adminJdbcTemplate == null) return;
         adminJdbcTemplate.execute(
-                "ALTER TABLE staff_security_audit_events DISABLE TRIGGER ALL; " +
-                "ALTER TABLE guest_ar_collections DISABLE TRIGGER ALL; " +
-                "ALTER TABLE guest_deposit_applications DISABLE TRIGGER ALL; " +
-                "ALTER TABLE guest_advance_receipts DISABLE TRIGGER ALL; " +
-                "ALTER TABLE guest_earned_accommodation_charges DISABLE TRIGGER ALL; " +
-                "ALTER TABLE guest_folio_audit_events DISABLE TRIGGER ALL; " +
-                "ALTER TABLE guest_folio_lines DISABLE TRIGGER ALL; " +
-                "ALTER TABLE guest_folios DISABLE TRIGGER ALL; " +
-                "ALTER TABLE finance_journal_lines DISABLE TRIGGER ALL; " +
-                "ALTER TABLE finance_journal_entries DISABLE TRIGGER ALL; " +
-                "ALTER TABLE finance_audit_events DISABLE TRIGGER ALL; " +
-                "ALTER TABLE finance_accounting_periods DISABLE TRIGGER ALL; " +
-                "ALTER TABLE property_financial_settings DISABLE TRIGGER ALL;"
+                "ALTER TABLE staff_security_audit_events DISABLE TRIGGER USER; " +
+                "ALTER TABLE guest_ar_collections DISABLE TRIGGER USER; " +
+                "ALTER TABLE guest_deposit_applications DISABLE TRIGGER USER; " +
+                "ALTER TABLE guest_advance_receipts DISABLE TRIGGER USER; " +
+                "ALTER TABLE guest_earned_accommodation_charges DISABLE TRIGGER USER; " +
+                "ALTER TABLE guest_folio_audit_events DISABLE TRIGGER USER; " +
+                "ALTER TABLE guest_folio_lines DISABLE TRIGGER USER; " +
+                "ALTER TABLE guest_folios DISABLE TRIGGER USER; " +
+                "ALTER TABLE finance_journal_lines DISABLE TRIGGER USER; " +
+                "ALTER TABLE finance_journal_entries DISABLE TRIGGER USER; " +
+                "ALTER TABLE finance_audit_events DISABLE TRIGGER USER; " +
+                "ALTER TABLE finance_accounting_periods DISABLE TRIGGER USER; " +
+                "ALTER TABLE property_financial_settings DISABLE TRIGGER USER;"
         );
         try {
             adminJdbcTemplate.execute(
@@ -795,19 +795,19 @@ class GuestArCollectionIntegrationTest {
             );
         } finally {
             adminJdbcTemplate.execute(
-                    "ALTER TABLE staff_security_audit_events ENABLE TRIGGER ALL; " +
-                    "ALTER TABLE guest_ar_collections ENABLE TRIGGER ALL; " +
-                    "ALTER TABLE guest_deposit_applications ENABLE TRIGGER ALL; " +
-                    "ALTER TABLE guest_advance_receipts ENABLE TRIGGER ALL; " +
-                    "ALTER TABLE guest_earned_accommodation_charges ENABLE TRIGGER ALL; " +
-                    "ALTER TABLE guest_folio_audit_events ENABLE TRIGGER ALL; " +
-                    "ALTER TABLE guest_folio_lines ENABLE TRIGGER ALL; " +
-                    "ALTER TABLE guest_folios ENABLE TRIGGER ALL; " +
-                    "ALTER TABLE finance_journal_lines ENABLE TRIGGER ALL; " +
-                    "ALTER TABLE finance_journal_entries ENABLE TRIGGER ALL; " +
-                    "ALTER TABLE finance_audit_events ENABLE TRIGGER ALL; " +
-                    "ALTER TABLE finance_accounting_periods ENABLE TRIGGER ALL; " +
-                    "ALTER TABLE property_financial_settings ENABLE TRIGGER ALL;"
+                    "ALTER TABLE staff_security_audit_events ENABLE TRIGGER USER; " +
+                    "ALTER TABLE guest_ar_collections ENABLE TRIGGER USER; " +
+                    "ALTER TABLE guest_deposit_applications ENABLE TRIGGER USER; " +
+                    "ALTER TABLE guest_advance_receipts ENABLE TRIGGER USER; " +
+                    "ALTER TABLE guest_earned_accommodation_charges ENABLE TRIGGER USER; " +
+                    "ALTER TABLE guest_folio_audit_events ENABLE TRIGGER USER; " +
+                    "ALTER TABLE guest_folio_lines ENABLE TRIGGER USER; " +
+                    "ALTER TABLE guest_folios ENABLE TRIGGER USER; " +
+                    "ALTER TABLE finance_journal_lines ENABLE TRIGGER USER; " +
+                    "ALTER TABLE finance_journal_entries ENABLE TRIGGER USER; " +
+                    "ALTER TABLE finance_audit_events ENABLE TRIGGER USER; " +
+                    "ALTER TABLE finance_accounting_periods ENABLE TRIGGER USER; " +
+                    "ALTER TABLE property_financial_settings ENABLE TRIGGER USER;"
             );
         }
     }
