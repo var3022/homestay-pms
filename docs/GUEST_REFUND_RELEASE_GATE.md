@@ -1,0 +1,51 @@
+# Guest refunds: isolated safety foundation
+
+Status: **NOT AN EXECUTABLE REFUND WORKFLOW. NO REFUND API. NO MONEY MOVEMENT.**
+
+The existing receipt paths post advance money to Guest Advance Liability (2100), while
+settled Guest AR is credited to Receivables (1100). Reversals must preserve this
+difference. Cancelling a reservation is NOT sufficient to pay out a refund.
+
+## Scope of current foundation
+
+`GuestRefundEligibility` is a pure INR two-decimal arithmetic guard with
+source-specific balances. It rejects over-refunds and inconsistent inputs. It
+does NOT read authoritative ledger values, authorize staff, approve refunds,
+make journal entries, release funds or call any payment gateway.
+
+- Unapplied advance bound = posted advance receipts - posted deposit applications
+  - prior posted advance refunds, under one locked folio/reservation transaction.
+- AR-based refund requires a separately justified, approved and POSTED guest
+  credit/charge-reversal record; it cannot be inferred solely from collections.
+  Bound = posted refundable AR credits - prior posted AR refunds, further limited
+  by actual posted AR collections.
+- These are **preconditions**, not an instruction to transfer money.
+
+## Mandatory implementation before any refund can be enabled
+
+1. Define a durable refund request and approval trail, property/folio/source
+   reference, original receipt/collection, reason and evidence; ensure strict
+   property-scoped role separation for approval and disbursement.
+2. Define the precise earned-charge correction / credit-note model before
+   allowing AR refunds. Never reverse revenue or reopen a closed period
+   silently. Any reversal must reference an original posted transaction.
+3. Add forward-only Flyway migrations after reviewing deployed history;
+   DB constraints and permissions must protect against direct SQL bypass.
+4. For each refund, lock the parent reservation/folio and exact original
+   payment. Calculate cumulative prior POSTED and pending/in-flight refunds
+   under lock; reserve balance before attempting any bank/gateway action.
+5. Keep gateway request idempotency, payout reconciliation, settlement proof
+   and unknown-outcome recovery separate from HTTP request idempotency.
+   An HTTP timeout must not create a second refund.
+6. Journal posts must be balanced and immutable. Unapplied deposit refund:
+   Dr 2100 / Cr verified Cash (1010) or Bank (1020). AR credit refunds
+   need a correctly approved credit or reversal before settlement; do not
+   fabricate a receivable or reduce earned revenue without documentation.
+7. Respect historical accounting locks, timezone and date policies.
+   Test concurrent double refunds, cross-property denial, partially applied
+   advances, partially settled AR, cash/bank verification, rollback,
+   reversal of cancelled booking and restore/replay behavior.
+8. Integrate with folio financial summary and reconciliation reporting
+   before launch, preserving outstanding/deposit balances exactly.
+
+**No production enablement, no live refunds, and no merge until all gates pass.**
