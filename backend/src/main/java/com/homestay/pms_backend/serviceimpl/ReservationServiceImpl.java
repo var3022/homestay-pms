@@ -29,6 +29,7 @@ import com.homestay.pms_backend.service.IdempotencyFingerprintService;
 import com.homestay.pms_backend.service.IdempotencyService;
 import com.homestay.pms_backend.service.ReservationPricingService;
 import com.homestay.pms_backend.service.ReservationService;
+import com.homestay.pms_backend.service.RoomInventoryCalculator;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -526,19 +527,9 @@ public class ReservationServiceImpl implements ReservationService {
                                                         roomTypeId,
                                                         RoomStatus.OUT_OF_SERVICE);
 
-                        Long reservedQuantity = reservationRoomRepository
-                                        .sumReservedQuantityForOverlappingDatesExcludingReservation(
-                                                        reservation.getPropertyId(),
-                                                        roomTypeId,
-                                                        targetCheckInDate,
-                                                        targetCheckOutDate,
-                                                        List.of(
-                                                                        ReservationStatus.PENDING,
-                                                                        ReservationStatus.CONFIRMED,
-                                                                        ReservationStatus.CHECKED_IN),
-                                                        reservation.getId());
-
-                        long alreadyReserved = reservedQuantity == null ? 0L : reservedQuantity;
+                        long alreadyReserved = peakReservedRooms(
+                                        reservation.getPropertyId(), roomTypeId,
+                                        targetCheckInDate, targetCheckOutDate, reservation.getId());
 
                         long availableRooms = totalRooms - alreadyReserved;
 
@@ -577,6 +568,26 @@ public class ReservationServiceImpl implements ReservationService {
                 for (UUID rtId : sortedDistinctIds) {
                         roomTypeRepository.findByIdForUpdate(rtId);
                 }
+        }
+
+        /**
+         * Use peak concurrent nightly demand, not the sum of every reservation
+         * touching the stay window. The caller already holds the room-type write
+         * lock; this preserves serializable inventory decisions under concurrency.
+         */
+        private long peakReservedRooms(
+                        UUID propertyId, UUID roomTypeId, LocalDate checkIn,
+                        LocalDate checkOut, UUID excludeReservationId) {
+                List<ReservationStatus> blocking = List.of(
+                                ReservationStatus.PENDING,
+                                ReservationStatus.CONFIRMED,
+                                ReservationStatus.CHECKED_IN);
+                List<Object[]> intervals = excludeReservationId == null
+                                ? reservationRoomRepository.findActiveDemandIntervals(
+                                                propertyId, roomTypeId, blocking)
+                                : reservationRoomRepository.findActiveDemandIntervalsExcludingReservation(
+                                                propertyId, roomTypeId, blocking, excludeReservationId);
+                return RoomInventoryCalculator.maxOverlappingUnits(intervals, checkIn, checkOut);
         }
 
         private void validateRequestedRoomTypesAndAvailability(
@@ -621,18 +632,9 @@ public class ReservationServiceImpl implements ReservationService {
                                                         roomTypeId,
                                                         RoomStatus.OUT_OF_SERVICE);
 
-                        Long reservedQuantity = reservationRoomRepository
-                                        .sumReservedQuantityForOverlappingDates(
-                                                        request.getPropertyId(),
-                                                        roomTypeId,
-                                                        request.getCheckInDate(),
-                                                        request.getCheckOutDate(),
-                                                        List.of(
-                                                                        ReservationStatus.PENDING,
-                                                                        ReservationStatus.CONFIRMED,
-                                                                        ReservationStatus.CHECKED_IN));
-
-                        long alreadyReserved = reservedQuantity == null ? 0L : reservedQuantity;
+                        long alreadyReserved = peakReservedRooms(
+                                        request.getPropertyId(), roomTypeId,
+                                        request.getCheckInDate(), request.getCheckOutDate(), null);
 
                         long availableRooms = totalRooms - alreadyReserved;
 
@@ -870,19 +872,10 @@ public class ReservationServiceImpl implements ReservationService {
                                                         roomTypeId,
                                                         RoomStatus.OUT_OF_SERVICE);
 
-                        Long reservedQuantity = reservationRoomRepository
-                                        .sumReservedQuantityForOverlappingDatesExcludingReservation(
-                                                        reservation.getPropertyId(),
-                                                        roomTypeId,
-                                                        reservation.getCheckInDate(),
-                                                        reservation.getCheckOutDate(),
-                                                        List.of(
-                                                                        ReservationStatus.PENDING,
-                                                                        ReservationStatus.CONFIRMED,
-                                                                        ReservationStatus.CHECKED_IN),
-                                                        reservation.getId());
-
-                        long alreadyReserved = reservedQuantity == null ? 0L : reservedQuantity;
+                        long alreadyReserved = peakReservedRooms(
+                                        reservation.getPropertyId(), roomTypeId,
+                                        reservation.getCheckInDate(), reservation.getCheckOutDate(),
+                                        reservation.getId());
 
                         long availableRooms = totalRooms - alreadyReserved;
 
