@@ -23,7 +23,7 @@ import java.util.UUID;
  * Tokens are integrity-protected, not encrypted; do not include guest PII.
  */
 public final class PublicBookingQuoteSigner {
-    private static final String VERSION = "LVQ1";
+    private static final String VERSION = "LVQ2";
     private static final String ALGORITHM = "HmacSHA256";
     private static final int MAX_LIFETIME_SECONDS = 15 * 60;
     private static final Base64.Encoder ENCODER = Base64.getUrlEncoder().withoutPadding();
@@ -31,6 +31,7 @@ public final class PublicBookingQuoteSigner {
 
     public record Quote(UUID quoteId, UUID propertyId, UUID roomTypeId,
                         LocalDate checkIn, LocalDate checkOut, int roomQuantity,
+                        int guests, String packageCode,
                         PublicBookingPaymentAmounts.Selection paymentChoice,
                         BigDecimal total, BigDecimal payableNow,
                         BigDecimal balanceAfterCheckIn, Instant expiresAt) {}
@@ -53,6 +54,7 @@ public final class PublicBookingQuoteSigner {
                 VERSION, quote.quoteId().toString(), quote.propertyId().toString(),
                 quote.roomTypeId().toString(), quote.checkIn().toString(),
                 quote.checkOut().toString(), Integer.toString(quote.roomQuantity()),
+                Integer.toString(quote.guests()), quote.packageCode(),
                 quote.paymentChoice().name(), money(quote.total()),
                 money(quote.payableNow()), money(quote.balanceAfterCheckIn()),
                 Long.toString(quote.expiresAt().getEpochSecond()));
@@ -82,7 +84,7 @@ public final class PublicBookingQuoteSigner {
             throw new IllegalArgumentException("Booking quote signature is invalid.");
         }
         String[] fields = new String(bytes, StandardCharsets.UTF_8).split("\\|", -1);
-        if (fields.length != 12 || !VERSION.equals(fields[0])) {
+        if (fields.length != 14 || !VERSION.equals(fields[0])) {
             throw new IllegalArgumentException("Unsupported booking quote.");
         }
         try {
@@ -90,9 +92,10 @@ public final class PublicBookingQuoteSigner {
                     UUID.fromString(fields[1]), UUID.fromString(fields[2]),
                     UUID.fromString(fields[3]), LocalDate.parse(fields[4]),
                     LocalDate.parse(fields[5]), Integer.parseInt(fields[6]),
-                    PublicBookingPaymentAmounts.Selection.valueOf(fields[7]),
-                    new BigDecimal(fields[8]), new BigDecimal(fields[9]),
-                    new BigDecimal(fields[10]), Instant.ofEpochSecond(Long.parseLong(fields[11])));
+                    Integer.parseInt(fields[7]), fields[8],
+                    PublicBookingPaymentAmounts.Selection.valueOf(fields[9]),
+                    new BigDecimal(fields[10]), new BigDecimal(fields[11]),
+                    new BigDecimal(fields[12]), Instant.ofEpochSecond(Long.parseLong(fields[13])));
             validate(quote, false);
             if (!expectedPropertyId.equals(quote.propertyId())) {
                 throw new IllegalArgumentException("Booking quote is not for this property.");
@@ -107,7 +110,9 @@ public final class PublicBookingQuoteSigner {
         if (q.quoteId() == null || q.propertyId() == null || q.roomTypeId() == null
                 || q.checkIn() == null || q.checkOut() == null
                 || !q.checkOut().isAfter(q.checkIn()) || q.roomQuantity() < 1
-                || q.roomQuantity() > 10 || q.paymentChoice() == null
+                || q.roomQuantity() > 10 || q.guests() < 1 || q.guests() > 30
+                || q.packageCode() == null || !q.packageCode().matches("[A-Za-z0-9_-]{1,60}")
+                || q.paymentChoice() == null
                 || q.expiresAt() == null
                 || !q.expiresAt().isAfter(clock.instant())
                 || issuing && q.expiresAt().isAfter(clock.instant().plusSeconds(MAX_LIFETIME_SECONDS))) {

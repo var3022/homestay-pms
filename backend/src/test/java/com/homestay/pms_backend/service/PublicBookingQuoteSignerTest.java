@@ -26,7 +26,7 @@ class PublicBookingQuoteSignerTest {
         return new PublicBookingQuoteSigner.Quote(
                 UUID.randomUUID(), PROPERTY, UUID.randomUUID(),
                 LocalDate.of(2026, 12, 13), LocalDate.of(2026, 12, 15),
-                1, PublicBookingPaymentAmounts.Selection.ADVANCE,
+                1, 2, "ROOM_ONLY", PublicBookingPaymentAmounts.Selection.ADVANCE,
                 new BigDecimal("3000.00"), new BigDecimal("900.00"),
                 new BigDecimal("2100.00"), expiry);
     }
@@ -82,10 +82,25 @@ class PublicBookingQuoteSignerTest {
         var q = quote(NOW.plusSeconds(60));
         var inconsistent = new PublicBookingQuoteSigner.Quote(
                 q.quoteId(), q.propertyId(), q.roomTypeId(), q.checkIn(), q.checkOut(),
-                q.roomQuantity(), q.paymentChoice(), q.total(),
+                q.roomQuantity(), q.guests(), q.packageCode(), q.paymentChoice(), q.total(),
                 new BigDecimal("900.01"), q.balanceAfterCheckIn(), q.expiresAt());
         assertThatThrownBy(() -> signer.sign(inconsistent))
                 .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void rejectsTamperedPackageAndGuestCount() {
+        String token = signer.sign(quote(NOW.plusSeconds(600)));
+        String[] parts = token.split("\\\\.");
+        String contents = new String(Base64.getUrlDecoder().decode(parts[0]), StandardCharsets.UTF_8);
+        String changedPackage = contents.replace("ROOM_ONLY", "FULL_BOARD");
+        String changedGuests = contents.replace("|2|ROOM_ONLY|", "|3|ROOM_ONLY|");
+        for (String tampered : new String[]{changedPackage, changedGuests}) {
+            String forged = Base64.getUrlEncoder().withoutPadding()
+                    .encodeToString(tampered.getBytes(StandardCharsets.UTF_8)) + "." + parts[1];
+            assertThatThrownBy(() -> signer.verify(forged, PROPERTY))
+                    .isInstanceOf(IllegalArgumentException.class);
+        }
     }
 
     @Test

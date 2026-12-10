@@ -52,7 +52,7 @@ public final class PublicBookingQuoteFactory {
         Instant expiresAt = clock.instant().plusSeconds(TTL_SECONDS);
         var quote = new PublicBookingQuoteSigner.Quote(
                 UUID.randomUUID(), propertyId, roomTypeId, checkIn, checkOut,
-                quantity, selection, amounts.total(), amounts.payableNow(),
+                quantity, guests, expectedPackageCode, selection, amounts.total(), amounts.payableNow(),
                 amounts.payableAfterCheckIn(), expiresAt);
         return new PreparedQuote(price, amounts, signer.sign(quote), expiresAt);
     }

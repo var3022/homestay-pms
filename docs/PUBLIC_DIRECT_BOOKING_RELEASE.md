@@ -102,9 +102,9 @@ persisted rate catalog or public quote-issuance route. The factory only
 provides integrity for values a trusted backend has already determined.
 There is still no room hold, payment or booking confirmation. Do not use
 static frontend pricing or customer-supplied unit prices to call the factory.
-Before real checkout, the signed quote must also bind a durable
-property/package/guest selection and tariff version so a verified payment can
-only confirm the exact selected stay.
+The LVQ2 signed quote now binds package code and guest count as well as the
+property, room type and dates. Before real checkout, persist a durable tariff
+version and selected quote record so payment can only confirm the exact stay.
 
 ## Remaining tasks for genuine instant booking
 
