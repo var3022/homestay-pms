@@ -11,7 +11,8 @@ type ActiveFinanceTab =
   | "journal-entries"
   | "cashbook"
   | "bankbook"
-  | "manual-entry";
+  | "manual-entry"
+  | "fixed-assets";
 
 interface FinanceWorkspaceShellProps {
   activeTab: ActiveFinanceTab;
@@ -27,6 +28,7 @@ interface FinanceWorkspaceShellProps {
 const FINANCE_SUBNAV: { key: ActiveFinanceTab; href: string; label: string }[] = [
   { key: "overview", href: "/dashboard/finance", label: "Finance Overview" },
   { key: "manual-entry", href: "/dashboard/finance/manual-entry", label: "Record Transactions" },
+  { key: "fixed-assets", href: "/dashboard/finance/fixed-assets", label: "Fixed Assets" },
   {
     key: "profit-loss",
     href: "/dashboard/finance/profit-loss",
