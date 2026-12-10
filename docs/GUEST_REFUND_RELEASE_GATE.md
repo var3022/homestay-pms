@@ -23,8 +23,8 @@ difference. Cancelling a reservation is NOT sufficient to pay out a refund.
 
 ## Additional non-executable review controls
 
-- `StaffOperation.GUEST_REFUND_REQUEST` permits authorized front-desk and administrators to propose a refund.
-- `StaffOperation.GUEST_REFUND_APPROVE` and `GUEST_REFUND_DISBURSE` allow only property administrators or super administrators at the role-policy layer.
+- `GuestRefundRolePolicy` is a non-executable role-design reference: front-desk and administrators may propose refunds; only administrators may independently review or disburse.
+- The central `StaffOperation` RBAC policy remains unchanged to avoid merging conflicting finance and refund authorization changes. Before enabling any endpoint, implement corresponding centrally enforced, property-scoped operations.
 - `GuestRefundReview` preserves source, property, folio, original payment, exact INR amount and request author. It only models independent approval/rejection; requests are single-review, with no self-review.
 - Unit tests cover denied roles, requester/reviewer separation and invalid payment references. **These are pure Java checks, not authenticated HTTP enforcement or persisted workflow guarantees.**
 - Before activation, the DB-backed implementation must enforce actor separation under lock, source-payment property binding, and payout approval/reconciliation. If only one administrator exists, the business must establish a safe independent approval procedure; the model does not waive separation.
