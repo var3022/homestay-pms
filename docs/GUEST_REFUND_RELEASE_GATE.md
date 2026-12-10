@@ -38,6 +38,10 @@ make journal entries, release funds or call any payment gateway.
 
 - Unapplied advance bound = posted advance receipts - posted deposit applications
   - prior posted advance refunds, under one locked folio/reservation transaction.
+  Because V18 deposit applications are linked to a specific `advance_receipt_id`,
+  enforce **both** the folio-wide liability ceiling and the remaining balance
+  of the exact original advance receipt (`GuestRefundEligibility.remainingOriginalAdvanceReceipt`).
+  Never refund one receipt using another receipt's unapplied funds.
 - AR-based refund requires a separately justified, approved and POSTED guest
   credit/charge-reversal record; it cannot be inferred solely from collections.
   Bound = posted refundable AR credits - prior posted AR refunds, further limited
