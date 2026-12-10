@@ -1111,8 +1111,11 @@ class AdvanceReceiptIntegrationTest {
                     "UPDATE guest_advance_refund_disbursements SET amount=2500.00 WHERE id=?",payoutId))
                     .isInstanceOf(DataAccessException.class);
         } finally {
-            // Synthetic staff fixture only; existing test teardown removes refund/folio/finance rows.
-            admin.update("DELETE FROM staff_users WHERE id IN (?,?,?)",requester,reviewer,verifier);
+            // Disposable test database only. Drop source-linked refund fixtures
+            // before test staff because the payout FK intentionally uses RESTRICT.
+            admin.execute("TRUNCATE TABLE guest_advance_refund_disbursements, " +
+                    "guest_refund_review_decisions, guest_refund_requests CASCADE");
+            admin.update("DELETE FROM staff_users WHERE id IN (?,?,?)", requester, reviewer, verifier);
         }
     }
 }
