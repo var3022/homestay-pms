@@ -98,16 +98,21 @@ export default function RefundEvidencePage() {
       </div>
       <section className="mx-auto max-w-6xl space-y-5 p-5">
         <div className="rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">
-          Read-only audit evidence. A review decision is not proof of payout.
-          Refund requests, approvals, ledger reversals and disbursement are not enabled here.
+          Refund requests and independent review decisions are recorded as evidence only.
+          A review decision is not proof of payout. Journal reversals and disbursements are not enabled here.
         </div>
         <div className="flex items-center justify-between">
           <p className="text-sm text-[#58685e]">Latest 100 source-linked refund requests for your authorized property.</p>
+          <div className="flex items-center gap-3">
+            <Link href="/dashboard/finance/refund-requests/new" className="rounded-lg border border-[#294638] px-4 py-2 text-sm">
+              Request Advance Refund
+            </Link>
           <button type="button" onClick={() => setRefresh(v => v + 1)}
             disabled={!propertyId || loading}
             className="rounded-lg border border-[#b4c1b8] bg-white px-4 py-2 text-sm disabled:opacity-50">
             Refresh
           </button>
+          </div>
         </div>
         {error && <p role="alert" className="rounded-lg border border-red-300 bg-red-50 p-4 text-sm text-red-800">{error}</p>}
         {loading ? <p role="status">Loading refund evidence…</p> :
@@ -117,7 +122,8 @@ export default function RefundEvidencePage() {
               <thead className="border-b bg-[#eef2ed]">
                 <tr><th className="p-3">Requested</th><th className="p-3">Source</th>
                   <th className="p-3">Amount</th><th className="p-3">Decision</th>
-                  <th className="p-3">Reason / Evidence</th></tr>
+                  <th className="p-3">Reason / Evidence</th>
+                  <th className="p-3">Independent review</th></tr>
               </thead>
               <tbody>{rows.map(row => (
                 <tr className="border-b last:border-0" key={row.requestId}>
@@ -132,6 +138,10 @@ export default function RefundEvidencePage() {
                   </td>
                   <td className="p-3 align-top">{row.reason}
                     <span className="mt-1 block text-xs text-[#63776b]">{row.evidenceReference}</span></td>
+                  <td className="p-3 align-top">{!row.reviewDecision && row.sourceType === "UNAPPLIED_ADVANCE" ?
+                    <Link className="underline" href={`/dashboard/finance/refund-requests/${encodeURIComponent(row.requestId)}/review`}>
+                      Review (no payout)
+                    </Link> : <span className="text-xs">Read only</span>}</td>
                 </tr>
               ))}</tbody>
             </table>
