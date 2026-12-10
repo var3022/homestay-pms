@@ -65,7 +65,7 @@ BEGIN
 
     IF NOT EXISTS (SELECT 1 FROM staff_users u
         WHERE u.id = v_requester_id AND u.is_active AND NOT u.is_locked) THEN
-        RAISE EXCEPTION 'Refund requester's staff identity is not active';
+        RAISE EXCEPTION 'Refund requester staff identity is not active';
     END IF;
 
     SELECT u.is_active, u.is_locked
