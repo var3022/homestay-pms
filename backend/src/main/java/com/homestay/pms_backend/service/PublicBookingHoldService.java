@@ -10,6 +10,7 @@ import com.homestay.pms_backend.repository.ReservationRoomRepository;
 import com.homestay.pms_backend.repository.RoomRepository;
 import com.homestay.pms_backend.repository.RoomTypeRepository;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -42,6 +43,7 @@ public class PublicBookingHoldService {
     private final PublicBookingQuoteSigner signer;
     private final Clock clock;
 
+    @Autowired
     public PublicBookingHoldService(
             PublicBookingHoldRepository holds, ReservationRoomRepository reservations,
             RoomTypeRepository types, RoomRepository rooms,
