@@ -183,7 +183,12 @@ jobs:
           SPRING_DATASOURCE_HIKARI_MINIMUM_IDLE: "0"
           AUTH_DATASOURCE_MAXIMUM_POOL_SIZE: "2"
           AUTH_DATASOURCE_MINIMUM_IDLE: "0"
-        run: mvn -B -ntp '-Dspring.test.context.cache.maxSize=2' test
+        run: |
+          # Earlier targeted suites write into this directory. Clear their reports
+          # so the evidence gate measures this final full regression only.
+          mkdir -p target/surefire-reports
+          rm -f target/surefire-reports/TEST-*.xml target/surefire-reports/*.txt
+          mvn -B -ntp '-Dspring.test.context.cache.maxSize=2' test
 
       - name: Enforce full regression evidence threshold
         if: success()
@@ -226,7 +231,7 @@ jobs:
           # The previous validated full-regression checkpoint ran 1,324 tests
           # with one intentionally skipped. Fail closed on unexpectedly
           # reduced coverage, even when Maven exits with status zero.
-          if (totals["tests"] < 1000
+          if (totals["tests"] < 1300
                   or totals["failures"] != 0
                   or totals["errors"] != 0
                   or totals["skipped"] > 1):
