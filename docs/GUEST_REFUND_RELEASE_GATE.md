@@ -6,6 +6,21 @@ The existing receipt paths post advance money to Guest Advance Liability (2100),
 settled Guest AR is credited to Receivables (1100). Reversals must preserve this
 difference. Cancelling a reservation is NOT sufficient to pay out a refund.
 
+## V43 schema checkpoint — non-executable
+
+- V43 creates `guest_refund_requests`, an append-only evidence table containing property,
+  folio, original posted advance/AR collection, amount, reason, evidence, requester and
+  idempotency request key. A composite property FK and source validation trigger bind
+  the original payment to the selected folio.
+- Only `PENDING_REVIEW` exists in this migration. There are no approval, payout,
+  reversal or posted refund rows. The runtime application role has **SELECT only**,
+  with no INSERT/UPDATE/DELETE privileges, and the trigger rejects changes.
+- In the feature branch only, disposable Flyway bootstrap expects V43 and checks
+  the installed schema and grant boundaries. This migration is NOT approved for
+  any real database or integration merge.
+- This evidence table by itself does not reserve a refundable balance and does
+  not make a guest refund safe to release.
+
 ## Additional non-executable review controls
 
 - `StaffOperation.GUEST_REFUND_REQUEST` permits authorized front-desk and administrators to propose a refund.
