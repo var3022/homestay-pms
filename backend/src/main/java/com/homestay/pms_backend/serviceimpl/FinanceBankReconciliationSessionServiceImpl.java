@@ -1549,13 +1549,21 @@ public class FinanceBankReconciliationSessionServiceImpl implements FinanceBankR
                     Boolean.class
             );
         } catch (DataAccessException ex) {
+            // Never expose database error text (SQL, values or internal identifiers) to API clients.
+            // Only recognized business validation errors may be converted into a 4xx response.
             Throwable cause = ex.getMostSpecificCause();
             String sqlState = cause instanceof SQLException sqlEx ? sqlEx.getSQLState() : null;
-            String msg = cause != null && cause.getMessage() != null ? cause.getMessage() : ex.getMessage();
             if ("23505".equals(sqlState)) {
-                throw new DuplicateResourceException(msg);
+                throw new DuplicateResourceException(
+                        "Reconciliation finalization conflicts with an existing record.");
             }
-            throw new BusinessValidationException(msg);
+            if ("P0001".equals(sqlState)) {
+                throw new BusinessValidationException(
+                        "Reconciliation cannot be finalized. Refresh the readiness check and resolve any blockers.");
+            }
+            // Unexpected SQL errors, permission failures, deadlocks, and audit failures
+            // must retain their cause and reach the centralized database error handler.
+            throw ex;
         }
 
         entityManager.clear();
