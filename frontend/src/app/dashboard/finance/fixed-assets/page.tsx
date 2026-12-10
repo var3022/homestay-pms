@@ -251,7 +251,7 @@ export default function FixedAssetEntryPage() {
           <section className="rounded-xl border bg-white p-5">
             <h2 className="mb-2 font-semibold">Accounting policy gate</h2>
             {approved ? (
-              <p className="text-sm text-green-800">Applicable policy #{applicablePolicy.policyVersion} is approved for ${accountingDate}. Depreciation: {applicablePolicy.defaultDepreciationMethod}. Useful life for selected category: {usefulLife ?? "not configured"} months.</p>
+              <p className="text-sm text-green-800">Applicable policy #{applicablePolicy.policyVersion} is approved for {accountingDate}. Depreciation: {applicablePolicy.defaultDepreciationMethod}. Useful life for selected category: {usefulLife ?? "not configured"} months.</p>
             ) : (
               <p role="status" className="text-sm text-amber-800">Posting blocked. An approved asset capitalization policy and verified gross tax basis must be configured by authorized finance staff. The PMS cannot automatically approve tax treatment.</p>
             )}
