@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { StaffHeader } from "@/app/dashboard/StaffHeader";
 import { extractFinanceErrorMessage, resolveFinanceSessionPropertyId } from "@/lib/finance/client";
+import { AssetPolicyApprovalPanel } from "./AssetPolicyApprovalPanel";
 
 const CATEGORIES = [
   "FURNITURE_AND_FIXTURES", "BEDS_AND_MATTRESSES", "AIR_CONDITIONERS",
@@ -256,6 +257,7 @@ export default function FixedAssetEntryPage() {
               <p role="status" className="text-sm text-amber-800">Posting blocked. An approved asset capitalization policy and verified gross tax basis must be configured by authorized finance staff. The PMS cannot automatically approve tax treatment.</p>
             )}
           </section>
+          <AssetPolicyApprovalPanel propertyId={propertyId} onApproved={() => load(propertyId)} />
           <form className="grid gap-4 rounded-xl border bg-white p-5 md:grid-cols-2" onSubmit={(e) => void submit(e)}>
             <h2 className="font-semibold md:col-span-2">Record acquisition</h2>
             <label className="space-y-1 text-sm">Asset name<input required maxLength={150} className={inputClass} value={assetName} onChange={(e) => { setAssetName(e.target.value); edit(); }} /></label>
