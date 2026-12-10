@@ -289,34 +289,6 @@ public enum StaffOperation {
     FINANCE_RECONCILIATION_MANAGE(Set.of(
             StaffRole.SUPER_ADMIN,
             StaffRole.PROPERTY_ADMIN
-    )),
-
-    /**
-     * Submit a refund request for independent review.
-     * This operation never authorizes disbursement or changes the ledger.
-     */
-    GUEST_REFUND_REQUEST(Set.of(
-            StaffRole.SUPER_ADMIN,
-            StaffRole.PROPERTY_ADMIN,
-            StaffRole.RECEPTIONIST
-    )),
-
-    /**
-     * Approve or reject a source-linked guest refund request.
-     * A separate actor from the requester must approve.
-     */
-    GUEST_REFUND_APPROVE(Set.of(
-            StaffRole.SUPER_ADMIN,
-            StaffRole.PROPERTY_ADMIN
-    )),
-
-    /**
-     * Release an independently approved refund for a verified payout.
-     * Separate actor checks and payment-provider safety remain mandatory.
-     */
-    GUEST_REFUND_DISBURSE(Set.of(
-            StaffRole.SUPER_ADMIN,
-            StaffRole.PROPERTY_ADMIN
     ));
 
     private final Set<StaffRole> authorizedRoles;
