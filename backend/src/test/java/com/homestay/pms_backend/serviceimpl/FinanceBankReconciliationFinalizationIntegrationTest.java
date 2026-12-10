@@ -67,7 +67,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @IsolatedDatabaseTest
 @TestPropertySource(properties = {
         "auth.jwt.enforcement.enabled=true",
-        "TEST_AUTH_JWT_ENFORCEMENT_ENABLED=true"
+        "TEST_AUTH_JWT_ENFORCEMENT_ENABLED=true",
+        "reconciliation.datasource.enabled=true"
 })
 @DisplayName("Step 3.4.3.13B.22F.2: V30 Authorized Bank Reconciliation Finalization Integration Tests")
 class FinanceBankReconciliationFinalizationIntegrationTest {
@@ -85,6 +86,7 @@ class FinanceBankReconciliationFinalizationIntegrationTest {
     private MockMvc mockMvc;
     private JdbcTemplate adminJdbcTemplate;
     private JdbcTemplate appJdbcTemplate;
+    private JdbcTemplate reconciliationJdbcTemplate;
 
     private Property propAlpha;
     private Property propBeta;
@@ -124,6 +126,13 @@ class FinanceBankReconciliationFinalizationIntegrationTest {
         appDs.setUsername("pms_app");
         appDs.setPassword(appPass);
         appJdbcTemplate = new JdbcTemplate(appDs);
+
+        DriverManagerDataSource reconDs = new DriverManagerDataSource();
+        reconDs.setDriverClassName("org.postgresql.Driver");
+        reconDs.setUrl(environment.getRequiredProperty("reconciliation.datasource.url"));
+        reconDs.setUsername("pms_recon");
+        reconDs.setPassword(environment.getRequiredProperty("reconciliation.datasource.password"));
+        reconciliationJdbcTemplate = new JdbcTemplate(reconDs);
 
         cleanupTestData();
 
@@ -220,13 +229,20 @@ class FinanceBankReconciliationFinalizationIntegrationTest {
                         .header("Idempotency-Key", "oos-fin"))
                 .andExpect(status().isNotFound());
 
-        // Direct SQL finalize bypass under pms_app rejected
+        // Direct SQL finalization bypass under pms_app is rejected.
         assertThatThrownBy(() -> appJdbcTemplate.update(
                 "UPDATE finance_bank_reconciliation_sessions SET status = 'FINALIZED' WHERE id = ?", decSessId
         )).isInstanceOf(DataAccessException.class);
         assertThatThrownBy(() -> appJdbcTemplate.update(
                 "UPDATE finance_bank_reconciliation_matches SET status = 'FINALIZED' WHERE id = ?", decMatchId
         )).isInstanceOf(DataAccessException.class);
+
+        // pms_app cannot call a privileged SECURITY DEFINER finalizer with forged actor data.
+        assertThatThrownBy(() -> appJdbcTemplate.queryForObject(
+                "SELECT fn_finalize_bank_reconciliation_session(?::UUID, ?::UUID, ?::UUID, ?, ?)",
+                Boolean.class, propAlpha.getId(), bankAlphaId, decSessId,
+                "forged-app-direct-call", "system:forged-super-admin"
+        )).hasMessageContaining("permission denied");
 
         // Authorized finalize Dec -> 200 OK
         MvcResult decFinRes = mockMvc.perform(post(bankUrl + "/sessions/" + decSessId + "/finalize")
@@ -441,7 +457,7 @@ class FinanceBankReconciliationFinalizationIntegrationTest {
 
         // === Test B: Finalization begins first (locks property_financial_settings FOR UPDATE), backdated posting waits, then is REJECTED ===
         UUID backdatedDraftB = seedGlEntryWithLine(propAlpha.getId(), LocalDate.of(2027, 3, 20), glBankAlphaId, "75.00", "0.00", "JE-MAR-CONC-B", "CONC-B");
-        try (Connection c1 = adminJdbcTemplate.getDataSource().getConnection();
+        try (Connection c1 = reconciliationJdbcTemplate.getDataSource().getConnection();
              Connection c2 = adminJdbcTemplate.getDataSource().getConnection()) {
             c1.setAutoCommit(false);
             c2.setAutoCommit(false);
