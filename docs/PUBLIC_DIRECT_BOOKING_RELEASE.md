@@ -1,0 +1,65 @@
+# La Vivante — public direct booking rollout
+
+**Design contract: Live search is NOT a reservation or confirmation.**
+
+The public website was initially enquiry-only because the approved
+`la-vivante-public-site` source contains enquiry components. The main PMS
+has secured staff reservation APIs, but those APIs accept staff-authenticated
+guest IDs and client-supplied room prices; they must **never** be made public.
+
+## Delivered in this branch
+
+- `GET /api/v1/public/availability` is enabled only when
+  `PUBLIC_BOOKING_AVAILABILITY_ENABLED=true` on the Spring backend.
+- A fixed `PUBLIC_BOOKING_PROPERTY_CODE` selects exactly one active property.
+  A visitor cannot choose or enumerate other PMS properties.
+- Only room category names/codes, occupancy and aggregate units are returned.
+  No reservation/guest data, finance data or room numbers are returned.
+- Availability is calculated by peak *nightly* demand in the requested stay
+  and includes PENDING, CONFIRMED and CHECKED_IN demand. Checkout is exclusive.
+- Backend only accepts stays from today up to 60 nights.
+- The frontend `/api/public/availability` BFF is separately gated by
+  `PUBLIC_AVAILABILITY_ENABLED=true`.
+- The public search button appears only with
+  `NEXT_PUBLIC_AVAILABILITY_ENABLED=true`.
+- Every layer defaults to OFF. Public responses are `no-store`.
+- PMS reservation create/update validation now uses the SAME peak-night
+  algorithm while retaining the existing room-type pessimistic locks.
+
+### Explicit switch-on gates (before showing live stock)
+
+1. The public frontend must reach the intended PMS backend securely.
+2. All La Vivante rooms, active/out-of-service status, reservations and
+   pending reservations must be reconciled with front desk records.
+3. Airbnb, Agoda and other OTA inventory must have a reliable update process
+   and freshness check. **Do not claim shared live availability** if external
+   OTA bookings have not been ingested.
+4. Production failover/restore, monitoring, access controls, request
+   throttling and public API smoke tests must be validated.
+5. No direct payment should be accepted until settlement and refunds are
+   reconciled with the finance journals.
+
+## Remaining tasks for genuine instant booking
+
+1. **Authoritative server-side rates:** effective-date tariff and package
+   policy per property/room type, taxes and extras. Never trust the website's
+   static advertised prices or a client-provided unit price.
+2. **Signed/persisted quote:** line items, per-night rate, occupancy, taxes,
+   total and expiry; re-price when rules or inventory have changed.
+3. **Guest intake:** identity and contact verification, consent, PII handling,
+   anti-abuse/rate limits, and idempotent retries.
+4. **Atomic booking hold:** lock inventory; create a finite-duration hold
+   linked to the quote and guest; expire/release it reliably.
+5. **Payment and confirmation:** verify provider webhook authenticity and
+   idempotency; confirm only after verified payment (or explicitly approved
+   pay-at-property policy). Never infer success from a browser redirect.
+6. **OTA synchronization:** inbound reservations and outbound availability,
+   retries and reconciliation. Without this, instant booking risks oversell.
+7. **Cancel/refund:** guest-facing policy, automatic or reviewed refund,
+   accounting entry and room release, with concurrency tests.
+8. **Acceptance:** production-like tests for last-room races, duplicate
+   callbacks, stale quotes, failed payments, expiry, OTA conflicts, refunds,
+   network timeouts and independent backup restore.
+
+**Do not relabel the enquiry button "Book Now" or set
+`instantBookingEnabled=true` until these gates pass.**
