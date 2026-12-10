@@ -52,6 +52,20 @@ jobs:
           java-version: "21"
           cache: maven
           cache-dependency-path: backend/pom.xml
+      - name: Include V30-V33 from finance branch for migration compatibility
+        run: |
+          set -euo pipefail
+          git fetch --no-tags --depth=1 origin development/v30-reconciliation
+          for file in \
+            V30__create_finance_bank_reconciliation_finalization.sql \
+            V31__secure_statement_import_audit_writer.sql \
+            V32__secure_reconciliation_draft_audit_writer.sql \
+            V33__secure_reconciliation_draft_audit_trigger.sql
+          do
+            path="backend/src/main/resources/db/migration/$file"
+            git show "FETCH_HEAD:$path" > "$path"
+            test -s "$path"
+          done
       - name: Install disposable PostgreSQL client
         run: sudo apt-get update -qq && sudo apt-get install -y postgresql-client
       - name: Provision disposable database users and schema
@@ -64,9 +78,10 @@ jobs:
           CREATE ROLE pms_app LOGIN PASSWORD 'ci_app_only';
           CREATE ROLE pms_auth LOGIN PASSWORD 'ci_auth_only';
           CREATE ROLE pms_finance_admin LOGIN PASSWORD 'ci_finance_only';
+          CREATE ROLE pms_recon LOGIN NOINHERIT PASSWORD 'ci_recon_only';
           GRANT ALL PRIVILEGES ON DATABASE v7_disposable_db TO pms_admin;
           ALTER SCHEMA public OWNER TO pms_admin;
-          GRANT USAGE ON SCHEMA public TO pms_app, pms_auth, pms_finance_admin;
+          GRANT USAGE ON SCHEMA public TO pms_app, pms_auth, pms_finance_admin, pms_recon;
           SQL
       - name: Apply all versioned migration SQL to disposable database
         env:
