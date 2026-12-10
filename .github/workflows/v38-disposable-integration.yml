@@ -156,6 +156,9 @@ jobs:
       - name: Synthetic operational guest lifecycle acceptance
         working-directory: backend
         run: mvn -B -ntp '-Dtest=EndToEndGuestLifecycleAcceptanceTest' test
+      - name: Staff authentication database and runtime privilege integration tests
+        working-directory: backend
+        run: mvn -B -ntp '-Dtest=StaffAuthDatabaseFoundationIntegrationTest' test
       - name: Reservation reassignment and guest collection synthetic database integration tests
         working-directory: backend
         run: mvn -B -ntp '-Dtest=RoomAssignmentReassignmentIntegrationTest,GuestArCollectionIntegrationTest' test
