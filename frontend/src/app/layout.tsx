@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { Geist, Geist_Mono } from "next/font/google";
+import { Geist, Geist_Mono, Cinzel_Decorative, Italianno, Montserrat, Cormorant_Garamond, } from "next/font/google";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -12,10 +12,38 @@ const geistMono = Geist_Mono({
   subsets: ["latin"],
 });
 
+const cinzelDecorative = Cinzel_Decorative({
+  weight: ["400", "700"],
+  subsets: ["latin"],
+  variable: "--font-cinzel-decorative",
+});
+
+const italianno = Italianno({
+  weight: "400",
+  subsets: ["latin"],
+  variable: "--font-italianno",
+});
+
+const montserrat = Montserrat({
+  weight: ["400", "500", "600", "700"],
+  subsets: ["latin"],
+  variable: "--font-montserrat",
+});
+
+const cormorant = Cormorant_Garamond({
+  weight: ["400", "500", "600", "700"],
+  subsets: ["latin"],
+  variable: "--font-cormorant",
+});
+
 export const metadata: Metadata = {
-  title: "La Vivante Homestay | Stay. Relax. Experience.",
+  metadataBase: new URL("https://lavivantegroups.com"),
+  title: "La Vivante Homestay | Coimbatore",
   description:
-    "Explore La Vivante Homestay, discover our accommodation and enquire directly about your stay.",
+    "Discover La Vivante Homestay in Coimbatore, Tamil Nadu. Explore accommodation options and enquire about your stay.",
+  alternates: {
+    canonical: "/",
+  },
 };
 
 export default function RootLayout({
@@ -26,9 +54,12 @@ export default function RootLayout({
   return (
     <html
       lang="en"
-      className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
+      className={`${geistSans.variable} ${geistMono.variable} ${cinzelDecorative.variable} ${italianno.variable} ${montserrat.variable} ${cormorant.variable} h-full antialiased`}
+      suppressHydrationWarning
     >
-      <body className="min-h-full flex flex-col">{children}</body>
+      <body className="min-h-full flex flex-col" suppressHydrationWarning>
+        {children}
+      </body>
     </html>
   );
 }
