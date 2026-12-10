@@ -1,0 +1,27 @@
+name: V30 Backend Compile
+
+on:
+  push:
+    branches:
+      - development/v30-reconciliation
+  pull_request:
+    paths:
+      - "backend/**"
+      - ".github/workflows/v30-backend-compile.yml"
+
+jobs:
+  compile:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+          cache-dependency-path: backend/pom.xml
+      - name: Compile production and test sources without running database integration tests
+        run: mvn -B -ntp -DskipTests package
