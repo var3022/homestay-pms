@@ -1557,7 +1557,7 @@ public class FinanceBankReconciliationSessionServiceImpl implements FinanceBankR
                 throw new DuplicateResourceException(
                         "Reconciliation finalization conflicts with an existing record.");
             }
-            if ("P0001".equals(sqlState)) {
+            if ("PMS01".equals(sqlState)) {
                 throw new BusinessValidationException(
                         "Reconciliation cannot be finalized. Refresh the readiness check and resolve any blockers.");
             }
