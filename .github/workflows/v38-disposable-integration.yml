@@ -94,6 +94,9 @@ jobs:
       - name: Compile combined backend and tests
         working-directory: backend
         run: mvn -B -ntp -DskipTests test-compile
+      - name: Verify production auth startup guard (no database)
+        working-directory: backend
+        run: mvn -B -ntp '-Dtest=SecurityEnforcementPropertiesProductionTest' test
       - name: Install disposable PostgreSQL client
         run: sudo apt-get update -qq && sudo apt-get install -y postgresql-client
       - name: Provision disposable roles
