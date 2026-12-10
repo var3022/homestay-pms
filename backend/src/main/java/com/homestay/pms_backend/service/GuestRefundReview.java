@@ -1,7 +1,6 @@
 package com.homestay.pms_backend.service;
 
 import com.homestay.pms_backend.exception.BusinessValidationException;
-import com.homestay.pms_backend.security.authorization.StaffOperation;
 import com.homestay.pms_backend.security.authorization.StaffRole;
 
 import java.math.BigDecimal;
@@ -47,7 +46,7 @@ public record GuestRefundReview(
             UUID propertyId, UUID folioId, UUID originalPaymentId,
             GuestRefundEligibility.Source source, BigDecimal amount,
             UUID actorId, StaffRole actorRole, String reason) {
-        if (!StaffOperation.GUEST_REFUND_REQUEST.isAuthorized(actorRole)) {
+        if (!GuestRefundRolePolicy.permits(GuestRefundRolePolicy.Action.REQUEST, actorRole)) {
             throw new BusinessValidationException("This staff role cannot request refunds");
         }
         return new GuestRefundReview(propertyId, folioId, originalPaymentId,
@@ -55,7 +54,7 @@ public record GuestRefundReview(
     }
 
     private GuestRefundReview review(UUID actorId, StaffRole role, Status destination) {
-        if (actorId == null || !StaffOperation.GUEST_REFUND_APPROVE.isAuthorized(role)) {
+        if (actorId == null || !GuestRefundRolePolicy.permits(GuestRefundRolePolicy.Action.REVIEW, role)) {
             throw new BusinessValidationException("Independent administrative review is required");
         }
         if (status != Status.PENDING_REVIEW) {
