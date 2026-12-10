@@ -36,7 +36,7 @@ export default function RoomsPage() {
             <header className="border-b border-[#e5e0d5]">
                 <div className="mx-auto flex max-w-7xl flex-col gap-4 px-4 py-5 sm:flex-row sm:items-center sm:justify-between sm:px-6">
                     <Link href="/" className="font-serif text-2xl tracking-wide">
-                        YOUR HOMESTAY
+                        LA VIVANTE HOMESTAY
                     </Link>
                     <nav className="flex items-center gap-6 text-sm">
                         <Link href="/" className="hover:opacity-70">
