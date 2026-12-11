@@ -23,6 +23,7 @@ type RefundEvidence = {
   reviewDecision: string | null;
   reviewedAt: string | null;
   disbursementId: string | null;
+  registeredBankAccountId: string | null;
   disbursementMethod: string | null;
   journalEntryId: string | null;
   verifiedAt: string | null;
@@ -146,7 +147,8 @@ export default function RefundEvidencePage() {
                   <td className="p-3 align-top">
                     {row.disbursementId ? <><strong>Verified external payout posted</strong>
                       <span className="mt-1 block break-all text-xs">Journal {row.journalEntryId}</span>
-                      <span className="mt-1 block text-xs">{row.disbursementMethod} • {row.verifiedAt?.slice(0, 10)}</span></>
+                      <span className="mt-1 block text-xs">{row.disbursementMethod} • {row.verifiedAt?.slice(0, 10)}</span>
+                      {row.registeredBankAccountId && <span className="mt-1 block break-all text-xs">Registered bank {row.registeredBankAccountId}</span>}</>
                       : <span className="text-xs">No verified payout posted</span>}
                   </td>
                   <td className="p-3 align-top">
