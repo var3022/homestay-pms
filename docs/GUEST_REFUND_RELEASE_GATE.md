@@ -6,7 +6,24 @@ The existing receipt paths post advance money to Guest Advance Liability (2100),
 settled Guest AR is credited to Receivables (1100). Reversals must preserve this
 difference. Cancelling a reservation is NOT sufficient to pay out a refund.
 
-## V45–V48 executable, strictly isolated manual advance refund workflow
+## V49 registered-bank source binding
+
+- For bank refunds, the verifier must select a registered, active property
+  bank account whose ledger mapping is exactly 1020 (the V48 payout credit
+  account). Unknown, inactive, foreign-property or other-GL banks fail closed.
+  Cash refunds must not identify any bank account.
+- The exact `bank_account_id` / GL pair is written to an immutable,
+  property-scoped evidence table linked to the one disbursement and the actual
+  posted bank-credit journal line.
+- `pms_app` may call only the V49 bank-aware payout function. Direct V48
+  execution is revoked, preventing bank identity checks from being bypassed.
+- Staff choose from active registered banks via a property-authorized GET;
+  the UI does not accept free-form bank references.
+- **Limitation:** only GL 1020 is eligible; refunds from a second bank mapped
+  to any different GL require a dedicated account-selection posting upgrade.
+  Do not record those payouts to 1020 as a workaround.
+
+## V45–V49 executable, strictly isolated manual advance refund workflow
 
 **Not live.** These draft migrations and staff routes remain unmerged and
 cannot touch a production database without approved release and real-data
