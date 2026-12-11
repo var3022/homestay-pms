@@ -1006,7 +1006,7 @@ class AdvanceReceiptIntegrationTest {
 
     @Test
     @DisplayName("V45-V48: authenticated-role source reservation, independent review and verified refund journal")
-    void testV48_SourceLinkedVerifiedAdvanceRefundIsBalancedAndIdempotent() throws InterruptedException {
+    void testV49_SourceLinkedVerifiedAdvanceRefundIsBalancedAndIdempotent() throws InterruptedException {
         AdvanceReceiptCreateRequest receiptRequest = new AdvanceReceiptCreateRequest();
         receiptRequest.setPaymentMethod(PaymentMethod.CASH);
         receiptRequest.setAmount(new BigDecimal("5000.00"));
@@ -1032,6 +1032,17 @@ class AdvanceReceiptIntegrationTest {
                     reviewer,testPropertyA.getId());
             admin.update("INSERT INTO staff_property_roles(staff_user_id,property_id,role_code) VALUES(?,?,'PROPERTY_ADMIN')",
                     verifier,testPropertyA.getId());
+            UUID bankId = UUID.randomUUID();
+            admin.update("""
+                    INSERT INTO finance_bank_accounts (
+                      id,property_id,gl_account_id,account_label,bank_name,
+                      account_type,currency,created_by)
+                    SELECT ?,a.property_id,a.id,?,'Synthetic Bank',
+                      'CURRENT','INR','test-refund'
+                    FROM finance_accounts a
+                    WHERE a.property_id=? AND a.account_code='1020'
+                    """, bankId, "Refund Test Bank " + suffix, testPropertyA.getId());
+
 
             String key = UUID.randomUUID().toString();
             UUID refundId = appJdbcTemplate.queryForObject(
@@ -1063,20 +1074,20 @@ class AdvanceReceiptIntegrationTest {
                     "Independent approval evidence", reviewer);
             assertThat(reviewId).isNotNull();
             assertThatThrownBy(() -> appJdbcTemplate.queryForObject(
-                    "SELECT fn_v48_record_verified_advance_refund(?,?,?,?,?,?,?,?)", UUID.class,
-                    testPropertyA.getId(), refundId, "BANK_PAYMENT", "UTR-" + suffix,
+                    "SELECT fn_v49_record_verified_advance_refund(?,?,?,?,?,?,?,?,?)", UUID.class,
+                    testPropertyA.getId(), refundId, bankId, "BANK_PAYMENT", "UTR-" + suffix,
                     "Bank debit separately confirmed", false, true, reviewer))
                     .isInstanceOf(DataAccessException.class);
             assertThatThrownBy(() -> appJdbcTemplate.queryForObject(
-                    "SELECT fn_v48_record_verified_advance_refund(?,?,?,?,?,?,?,?)", UUID.class,
-                    testPropertyA.getId(), refundId, "BANK_PAYMENT", "UTR-" + suffix,
+                    "SELECT fn_v49_record_verified_advance_refund(?,?,?,?,?,?,?,?,?)", UUID.class,
+                    testPropertyA.getId(), refundId, bankId, "BANK_PAYMENT", "UTR-" + suffix,
                     "Bank debit separately confirmed", false, false, verifier))
                     .isInstanceOf(DataAccessException.class);
 
             String bankRef = "UTR-" + suffix;
             UUID payoutId = appJdbcTemplate.queryForObject(
-                    "SELECT fn_v48_record_verified_advance_refund(?,?,?,?,?,?,?,?)", UUID.class,
-                    testPropertyA.getId(), refundId, "BANK_PAYMENT", bankRef,
+                    "SELECT fn_v49_record_verified_advance_refund(?,?,?,?,?,?,?,?,?)", UUID.class,
+                    testPropertyA.getId(), refundId, bankId, "BANK_PAYMENT", bankRef,
                     "Bank debit separately confirmed", false, true, verifier);
             assertThat(payoutId).isNotNull();
             assertThat(appJdbcTemplate.queryForObject(
@@ -1100,8 +1111,8 @@ class AdvanceReceiptIntegrationTest {
                     .isEqualByComparingTo("2000.00");
 
             UUID secondPost = appJdbcTemplate.queryForObject(
-                    "SELECT fn_v48_record_verified_advance_refund(?,?,?,?,?,?,?,?)", UUID.class,
-                    testPropertyA.getId(), refundId, "BANK_PAYMENT", bankRef,
+                    "SELECT fn_v49_record_verified_advance_refund(?,?,?,?,?,?,?,?,?)", UUID.class,
+                    testPropertyA.getId(), refundId, bankId, "BANK_PAYMENT", bankRef,
                     "Bank debit separately confirmed", false, true, verifier);
             assertThat(secondPost).isEqualTo(payoutId);
 
@@ -1122,8 +1133,8 @@ class AdvanceReceiptIntegrationTest {
                                 throw new IllegalStateException("Concurrent refund test could not start");
                             }
                             payoutResults.add(appJdbcTemplate.queryForObject(
-                                    "SELECT fn_v48_record_verified_advance_refund(?,?,?,?,?,?,?,?)",
-                                    UUID.class, testPropertyA.getId(), refundId, "BANK_PAYMENT", bankRef,
+                                    "SELECT fn_v49_record_verified_advance_refund(?,?,?,?,?,?,?,?,?)",
+                                    UUID.class, testPropertyA.getId(), refundId, bankId, "BANK_PAYMENT", bankRef,
                                     "Bank debit separately confirmed", false, true, verifier));
                         } catch (Throwable ex) {
                             payoutErrors.add(ex);
@@ -1171,13 +1182,13 @@ class AdvanceReceiptIntegrationTest {
                     testPropertyA.getId(), cashRequest, "APPROVED", "Independently checked",
                     "Independent cash approval", reviewer)).isNotNull();
             assertThatThrownBy(() -> appJdbcTemplate.queryForObject(
-                    "SELECT fn_v48_record_verified_advance_refund(?,?,?,?,?,?,?,?)", UUID.class,
-                    testPropertyA.getId(), cashRequest, "CASH_PAYMENT", null,
+                    "SELECT fn_v49_record_verified_advance_refund(?,?,?,?,?,?,?,?,?)", UUID.class,
+                    testPropertyA.getId(), cashRequest, null, "CASH_PAYMENT", null,
                     "Cash returned with witness confirmation", false, false, verifier))
                     .isInstanceOf(DataAccessException.class);
             UUID cashPayout = appJdbcTemplate.queryForObject(
-                    "SELECT fn_v48_record_verified_advance_refund(?,?,?,?,?,?,?,?)", UUID.class,
-                    testPropertyA.getId(), cashRequest, "CASH_PAYMENT", null,
+                    "SELECT fn_v49_record_verified_advance_refund(?,?,?,?,?,?,?,?,?)", UUID.class,
+                    testPropertyA.getId(), cashRequest, null, "CASH_PAYMENT", null,
                     "Cash returned with witness confirmation", true, false, verifier);
             assertThat(cashPayout).isNotNull();
             UUID cashJournal = appJdbcTemplate.queryForObject(
@@ -1270,8 +1281,8 @@ class AdvanceReceiptIntegrationTest {
                                     throw new IllegalStateException("Initial payout race was not released");
                                 }
                                 initialPayoutResults.add(appJdbcTemplate.queryForObject(
-                                        "SELECT fn_v48_record_verified_advance_refund(?,?,?,?,?,?,?,?)",
-                                        UUID.class, testPropertyA.getId(), racingRequestId,
+                                        "SELECT fn_v49_record_verified_advance_refund(?,?,?,?,?,?,?,?,?)",
+                                        UUID.class, testPropertyA.getId(), racingRequestId, null,
                                         "CASH_PAYMENT", null, "Independent cash handover evidenced",
                                         true, false, verifier));
                             } catch (Throwable error) {
