@@ -8,6 +8,7 @@ import { resolveFinanceSessionPropertyId, extractFinanceErrorMessage } from "@/l
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const field = "w-full rounded-lg border border-[#cbd5ca] bg-white p-3 text-sm";
+type RefundBank = { id: string; accountLabel: string; bankName: string; maskedAccountNumber?: string; glAccountCode: string; currency: string; active: boolean };
 
 export default function VerifiedRefundPayoutPage() {
   const router = useRouter();
@@ -16,6 +17,9 @@ export default function VerifiedRefundPayoutPage() {
   const [method, setMethod] = useState<"BANK_PAYMENT" | "CASH_PAYMENT">("BANK_PAYMENT");
   const [reference, setReference] = useState("");
   const [bankAccountId, setBankAccountId] = useState("");
+  const [eligibleBanks, setEligibleBanks] = useState<RefundBank[]>([]);
+  const [banksLoading, setBanksLoading] = useState(false);
+  const [bankError, setBankError] = useState<string | null>(null);
   const [notes, setNotes] = useState("");
   const [verified, setVerified] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -33,6 +37,39 @@ export default function VerifiedRefundPayoutPage() {
     })();
     return () => { active = false; };
   }, [router]);
+
+  useEffect(() => {
+    if (!propertyId) return;
+    const abort = new AbortController();
+    (async () => {
+      setBanksLoading(true);
+      setBankError(null);
+      try {
+        const response = await fetch(
+          `/api/properties/${encodeURIComponent(propertyId)}/finance/refund-bank-accounts`,
+          { cache: "no-store", signal: abort.signal }
+        );
+        if (response.status === 401) { router.replace("/login"); return; }
+        if (!response.ok) throw new Error("Registered bank accounts could not be loaded.");
+        const data: unknown = await response.json();
+        if (!Array.isArray(data)) throw new Error("Invalid registered bank response.");
+        const eligible = (data as RefundBank[]).filter(
+          bank => bank && typeof bank.id === "string"
+            && bank.active === true && bank.currency === "INR"
+            && bank.glAccountCode === "1020"
+        );
+        if (!abort.signal.aborted) setEligibleBanks(eligible);
+      } catch (reason) {
+        if (!abort.signal.aborted) {
+          setEligibleBanks([]);
+          setBankError(reason instanceof Error ? reason.message : "Bank account lookup unavailable.");
+        }
+      } finally {
+        if (!abort.signal.aborted) setBanksLoading(false);
+      }
+    })();
+    return () => abort.abort();
+  }, [propertyId, router]);
 
   async function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -107,9 +144,19 @@ export default function VerifiedRefundPayoutPage() {
               <option value="CASH_PAYMENT">Physically disbursed cash</option>
             </select>
           </label>
-          {method === "BANK_PAYMENT" && <label className="block text-sm">Registered property bank account UUID (must map to ledger 1020)
-            <input className={field} required value={bankAccountId} disabled={busy || unknown}
-              onChange={e => setBankAccountId(e.target.value)} />
+          {method === "BANK_PAYMENT" && <label className="block text-sm">Bank account actually debited
+            <select className={field} required value={bankAccountId}
+              disabled={busy || unknown || banksLoading || Boolean(bankError)}
+              onChange={e => { setBankAccountId(e.target.value); setVerified(false); }}>
+              <option value="">Select registered INR bank (GL 1020)</option>
+              {eligibleBanks.map(bank => <option key={bank.id} value={bank.id}>
+                {bank.accountLabel} — {bank.bankName}
+                {bank.maskedAccountNumber ? ` (${bank.maskedAccountNumber})` : ""}
+              </option>)}
+            </select>
+            {bankError && <span role="alert" className="mt-1 block text-red-700">{bankError}</span>}
+            {!banksLoading && !bankError && eligibleBanks.length === 0 &&
+              <span className="mt-1 block text-red-700">No eligible registered bank is available. Register the property bank before recording a bank refund.</span>}
           </label>}
           {method === "BANK_PAYMENT" && <label className="block text-sm">External bank debit / UTR reference
             <input className={field} required maxLength={128} value={reference} disabled={busy || unknown}
