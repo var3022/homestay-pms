@@ -1199,6 +1199,58 @@ class AdvanceReceiptIntegrationTest {
                     "Reconciliation discrepancy", UUID.randomUUID().toString(), requester))
                     .isInstanceOf(DataAccessException.class);
 
+            // The receipt has ₹500 remaining after ₹2,000 bank and ₹2,500
+            // cash refunds. Two competing ₹400 reservations must serialize
+            // on the folio and never reserve ₹800 of the last ₹500.
+            ExecutorService reservationRace = Executors.newFixedThreadPool(2);
+            CountDownLatch reservationReady = new CountDownLatch(2);
+            CountDownLatch reservationGo = new CountDownLatch(1);
+            List<UUID> createdReservations = Collections.synchronizedList(new ArrayList<>());
+            List<Throwable> rejectedReservations = Collections.synchronizedList(new ArrayList<>());
+            try {
+                for (int i = 0; i < 2; i++) {
+                    reservationRace.submit(() -> {
+                        reservationReady.countDown();
+                        try {
+                            if (!reservationGo.await(5, TimeUnit.SECONDS)) {
+                                throw new IllegalStateException("Concurrent reservation did not start");
+                            }
+                            UUID created = appJdbcTemplate.queryForObject(
+                                    "SELECT fn_v45_submit_advance_refund_request(?,?,?,?,?,?,?,?)",
+                                    UUID.class, testPropertyA.getId(), testFolio.getId(),
+                                    postedReceipt.getId(), new BigDecimal("400.00"),
+                                    "Guest requests remaining unused funds",
+                                    "Validated original advance receipt",
+                                    UUID.randomUUID().toString(), requester);
+                            createdReservations.add(created);
+                        } catch (DataAccessException expectedOverReservation) {
+                            rejectedReservations.add(expectedOverReservation);
+                        } catch (Throwable unexpected) {
+                            rejectedReservations.add(unexpected);
+                        }
+                    });
+                }
+                assertThat(reservationReady.await(10, TimeUnit.SECONDS)).isTrue();
+                reservationGo.countDown();
+                reservationRace.shutdown();
+                assertThat(reservationRace.awaitTermination(30, TimeUnit.SECONDS)).isTrue();
+                assertThat(createdReservations).as("One ₹400 reservation can succeed").hasSize(1);
+                assertThat(rejectedReservations).as("The competing ₹400 reservation must be denied")
+                        .hasSize(1).allMatch(DataAccessException.class::isInstance);
+                assertThat(appJdbcTemplate.queryForObject(
+                        "SELECT COALESCE(SUM(r.amount),0) FROM guest_refund_requests r " +
+                                "LEFT JOIN guest_refund_review_decisions d " +
+                                "ON d.property_id=r.property_id AND d.request_id=r.id " +
+                                "WHERE r.property_id=? AND r.original_advance_receipt_id=? " +
+                                "AND d.decision IS DISTINCT FROM 'REJECTED'",
+                        BigDecimal.class, testPropertyA.getId(), postedReceipt.getId()))
+                        .isEqualByComparingTo("4900.00");
+            } finally {
+                reservationGo.countDown();
+                reservationRace.shutdownNow();
+            }
+
+
             assertThatThrownBy(() -> admin.update(
                     "UPDATE guest_advance_refund_disbursements SET amount=2500.00 WHERE id=?",payoutId))
                     .isInstanceOf(DataAccessException.class);
