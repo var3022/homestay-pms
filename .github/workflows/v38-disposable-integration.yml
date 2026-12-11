@@ -294,6 +294,32 @@ jobs:
             END IF;
           END $v48_guard$;
           SQL
+      - name: Verify V49 registered bank binding is mandatory for payout
+        env:
+          PGUSER: postgres
+          PGPASSWORD: ci_postgres_only
+        run: |
+          psql -v ON_ERROR_STOP=1 <<'SQL'
+          DO $v49_guard$
+          BEGIN
+            IF to_regprocedure('public.fn_v49_record_verified_advance_refund(uuid,uuid,uuid,character varying,character varying,character varying,boolean,boolean,uuid)') IS NULL THEN
+              RAISE EXCEPTION 'V49 bank-account-bound refund entrypoint missing';
+            END IF;
+            IF has_function_privilege('pms_app',
+               'public.fn_v48_record_verified_advance_refund(uuid,uuid,character varying,character varying,character varying,boolean,boolean,uuid)', 'EXECUTE') THEN
+              RAISE EXCEPTION 'Old V48 payout entrypoint still bypasses registered bank binding';
+            END IF;
+            IF NOT has_function_privilege('pms_app',
+               'public.fn_v49_record_verified_advance_refund(uuid,uuid,uuid,character varying,character varying,character varying,boolean,boolean,uuid)', 'EXECUTE') THEN
+              RAISE EXCEPTION 'V49 payout entrypoint is unavailable';
+            END IF;
+            IF has_table_privilege('pms_app','public.guest_advance_refund_bank_evidence','INSERT')
+                OR has_table_privilege('pms_app','public.guest_advance_refund_bank_evidence','UPDATE')
+                OR has_table_privilege('pms_app','public.guest_advance_refund_bank_evidence','DELETE') THEN
+              RAISE EXCEPTION 'Refund bank provenance evidence must remain immutable';
+            END IF;
+          END $v49_guard$;
+          SQL
       - name: Apply restricted runtime grants
         env:
           PGUSER: postgres
