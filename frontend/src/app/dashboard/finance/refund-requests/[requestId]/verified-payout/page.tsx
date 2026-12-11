@@ -15,6 +15,7 @@ export default function VerifiedRefundPayoutPage() {
   const [propertyId, setPropertyId] = useState<string | null>(null);
   const [method, setMethod] = useState<"BANK_PAYMENT" | "CASH_PAYMENT">("BANK_PAYMENT");
   const [reference, setReference] = useState("");
+  const [bankAccountId, setBankAccountId] = useState("");
   const [notes, setNotes] = useState("");
   const [verified, setVerified] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -38,7 +39,7 @@ export default function VerifiedRefundPayoutPage() {
     if (!propertyId || busy || unknown || saved) return;
     setError(null);
     if (!UUID_RE.test(requestId) || !verified || !notes.trim()
-        || (method === "BANK_PAYMENT" && !reference.trim())) {
+        || (method === "BANK_PAYMENT" && (!reference.trim() || !UUID_RE.test(bankAccountId)))) {
       setError("An approved refund, independent disbursement verification and evidence are required.");
       return;
     }
@@ -49,6 +50,7 @@ export default function VerifiedRefundPayoutPage() {
         { method: "POST", headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             paymentMethod: method,
+            bankAccountId: method === "BANK_PAYMENT" ? bankAccountId.trim() : null,
             externalReference: method === "BANK_PAYMENT" ? reference.trim() : null,
             verificationNotes: notes.trim(),
             bankDebitVerified: method === "BANK_PAYMENT" && verified,
@@ -105,6 +107,10 @@ export default function VerifiedRefundPayoutPage() {
               <option value="CASH_PAYMENT">Physically disbursed cash</option>
             </select>
           </label>
+          {method === "BANK_PAYMENT" && <label className="block text-sm">Registered property bank account UUID (must map to ledger 1020)
+            <input className={field} required value={bankAccountId} disabled={busy || unknown}
+              onChange={e => setBankAccountId(e.target.value)} />
+          </label>}
           {method === "BANK_PAYMENT" && <label className="block text-sm">External bank debit / UTR reference
             <input className={field} required maxLength={128} value={reference} disabled={busy || unknown}
               onChange={e => setReference(e.target.value)} />
