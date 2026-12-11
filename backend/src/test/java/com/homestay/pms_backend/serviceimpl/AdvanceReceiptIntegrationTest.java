@@ -1245,6 +1245,63 @@ class AdvanceReceiptIntegrationTest {
                                 "AND d.decision IS DISTINCT FROM 'REJECTED'",
                         BigDecimal.class, testPropertyA.getId(), postedReceipt.getId()))
                         .isEqualByComparingTo("4900.00");
+                UUID racingRequestId = createdReservations.get(0);
+                UUID independentReview = appJdbcTemplate.queryForObject(
+                        "SELECT fn_v46_review_advance_refund_request(?,?,?,?,?,?)", UUID.class,
+                        testPropertyA.getId(), racingRequestId, "APPROVED",
+                        "Remaining receipt balance independently checked",
+                        "Concurrent payout test review", reviewer);
+                assertThat(independentReview).isNotNull();
+
+                // This time race the FIRST accounting post (not just a replay
+                // after posting). The parent folio lock and unique payout FK
+                // must result in one disbursement AND one posted journal.
+                ExecutorService initialPayoutRace = Executors.newFixedThreadPool(4);
+                CountDownLatch initialReady = new CountDownLatch(4);
+                CountDownLatch initialGo = new CountDownLatch(1);
+                List<UUID> initialPayoutResults = Collections.synchronizedList(new ArrayList<>());
+                List<Throwable> initialPayoutErrors = Collections.synchronizedList(new ArrayList<>());
+                try {
+                    for (int i = 0; i < 4; i++) {
+                        initialPayoutRace.submit(() -> {
+                            initialReady.countDown();
+                            try {
+                                if (!initialGo.await(5, TimeUnit.SECONDS)) {
+                                    throw new IllegalStateException("Initial payout race was not released");
+                                }
+                                initialPayoutResults.add(appJdbcTemplate.queryForObject(
+                                        "SELECT fn_v48_record_verified_advance_refund(?,?,?,?,?,?,?,?)",
+                                        UUID.class, testPropertyA.getId(), racingRequestId,
+                                        "CASH_PAYMENT", null, "Independent cash handover evidenced",
+                                        true, false, verifier));
+                            } catch (Throwable error) {
+                                initialPayoutErrors.add(error);
+                            }
+                        });
+                    }
+                    assertThat(initialReady.await(10, TimeUnit.SECONDS)).isTrue();
+                    initialGo.countDown();
+                    initialPayoutRace.shutdown();
+                    assertThat(initialPayoutRace.awaitTermination(40, TimeUnit.SECONDS)).isTrue();
+                    assertThat(initialPayoutErrors).as("Racing first payout must be idempotent")
+                            .isEmpty();
+                    assertThat(initialPayoutResults).hasSize(4)
+                            .allMatch(initialPayoutResults.get(0)::equals);
+                    assertThat(appJdbcTemplate.queryForObject(
+                            "SELECT COUNT(*) FROM guest_advance_refund_disbursements " +
+                                    "WHERE property_id=? AND request_id=?",
+                            Integer.class, testPropertyA.getId(), racingRequestId)).isEqualTo(1);
+                    assertThat(appJdbcTemplate.queryForObject(
+                            "SELECT COUNT(*) FROM finance_journal_entries " +
+                                    "WHERE property_id=? AND source_type='GUEST_ADVANCE_REFUND' " +
+                                    "AND source_id=?",
+                            Integer.class, testPropertyA.getId(), initialPayoutResults.get(0)))
+                            .isEqualTo(1);
+                } finally {
+                    initialGo.countDown();
+                    initialPayoutRace.shutdownNow();
+                }
+
             } finally {
                 reservationGo.countDown();
                 reservationRace.shutdownNow();
