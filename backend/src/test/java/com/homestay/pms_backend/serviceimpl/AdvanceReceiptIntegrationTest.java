@@ -29,6 +29,7 @@ import com.homestay.pms_backend.repository.PropertyRepository;
 import com.homestay.pms_backend.repository.ReservationRepository;
 import com.homestay.pms_backend.repository.RoomTypeRepository;
 import com.homestay.pms_backend.service.AdvanceReceiptService;
+import com.homestay.pms_backend.service.FinanceReportingService;
 import com.homestay.pms_backend.service.FolioService;
 import com.homestay.pms_backend.service.ReservationService;
 import com.homestay.pms_backend.test.IsolatedDatabaseTest;
@@ -66,6 +67,9 @@ class AdvanceReceiptIntegrationTest {
 
     @Autowired
     private AdvanceReceiptService advanceReceiptService;
+
+    @Autowired
+    private FinanceReportingService financeReportingService;
 
     @Autowired
     private FolioService folioService;
@@ -1093,6 +1097,17 @@ class AdvanceReceiptIntegrationTest {
             assertThat(appJdbcTemplate.queryForObject(
                     "SELECT status FROM guest_advance_refund_disbursements WHERE id=?", String.class, payoutId))
                     .isEqualTo("POSTED");
+            // The business dashboard MUST reconcile liabilities after actual
+            // settlement; before this fix, its subledger overstated advances
+            // because it omitted the posted Dr 2100 refund.
+            var afterBankRefund = financeReportingService.getDashboard(
+                    testPropertyA.getId(), null, null, null, null);
+            assertThat(afterBankRefund.getAsOfBalances().getUnappliedGuestAdvances())
+                    .isEqualByComparingTo("3000.00");
+            assertThat(afterBankRefund.getReconciliation().isUnappliedAdvancesSubledgerReconciled())
+                    .isTrue();
+            assertThat(afterBankRefund.getReconciliation().getUnappliedAdvancesSubledgerDifference())
+                    .isEqualByComparingTo("0.00");
             UUID journal = appJdbcTemplate.queryForObject(
                     "SELECT journal_entry_id FROM guest_advance_refund_disbursements WHERE id=?", UUID.class, payoutId);
             assertThat(appJdbcTemplate.queryForObject(
@@ -1203,6 +1218,14 @@ class AdvanceReceiptIntegrationTest {
             assertThat(cashLines.get(1).get("account_code")).isEqualTo("1010");
             assertThat(new BigDecimal(cashLines.get(1).get("credit_amount").toString()))
                     .isEqualByComparingTo("2500.00");
+            var afterCashRefund = financeReportingService.getDashboard(
+                    testPropertyA.getId(), null, null, null, null);
+            assertThat(afterCashRefund.getAsOfBalances().getUnappliedGuestAdvances())
+                    .isEqualByComparingTo("500.00");
+            assertThat(afterCashRefund.getReconciliation().isUnappliedAdvancesSubledgerReconciled())
+                    .isTrue();
+            assertThat(afterCashRefund.getReconciliation().getUnappliedAdvancesSubledgerDifference())
+                    .isEqualByComparingTo("0.00");
             assertThatThrownBy(() -> appJdbcTemplate.queryForObject(
                     "SELECT fn_v45_submit_advance_refund_request(?,?,?,?,?,?,?,?)", UUID.class,
                     testPropertyA.getId(), testFolio.getId(), postedReceipt.getId(),
