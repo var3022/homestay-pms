@@ -334,7 +334,7 @@ jobs:
         run: mvn -B -ntp '-Dtest=FinanceBankAccountIntegrationTest,FinanceBankStatementImportIntegrationTest,FinanceBankReconciliationMatchingIntegrationTest,FinanceBankReconciliationSessionIntegrationTest,FinanceBankReconciliationFinalizationIntegrationTest' test
       - name: Verified guest advance refund request approval and ledger integration test
         working-directory: backend
-        run: mvn -B -ntp '-Dtest=AdvanceReceiptIntegrationTest#testV48_SourceLinkedVerifiedAdvanceRefundIsBalancedAndIdempotent' test
+        run: mvn -B -ntp '-Dtest=AdvanceReceiptIntegrationTest#testV49_SourceLinkedVerifiedAdvanceRefundIsBalancedAndIdempotent' test
       - name: Combined booking PostgreSQL integration tests
         working-directory: backend
         run: mvn -B -ntp '-Dtest=ReservationInventoryConcurrencyIntegrationTest,ReservationCalendarIntegrationTest,PublicAvailabilityHttpIntegrationTest,PublicBookingHoldIntegrationTest,PublicBookingApprovedRateIntegrationTest' test
