@@ -25,7 +25,7 @@ class CiV38FlywayBootstrapTest {
                 .load();
         var result = flyway.migrate();
         assertTrue(result.success, "V38 disposable migration must succeed");
-        assertEquals("48", flyway.info().current().getVersion().getVersion(),
-                "All V1-V48 migrations must be installed on the isolated refund branch");
+        assertEquals("49", flyway.info().current().getVersion().getVersion(),
+                "All V1-V49 migrations must be installed on the isolated refund branch");
     }
 }
