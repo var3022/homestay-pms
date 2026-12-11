@@ -28,6 +28,7 @@ class GuestAdvanceRefundPayoutControllerTest {
     final UUID property = UUID.randomUUID();
     final UUID request = UUID.randomUUID();
     final UUID verifier = UUID.randomUUID();
+    final UUID bankAccount = UUID.randomUUID();
 
     GuestAdvanceRefundPayoutController controller() {
         return new GuestAdvanceRefundPayoutController(auth, properties, jdbc);
@@ -35,7 +36,7 @@ class GuestAdvanceRefundPayoutControllerTest {
 
     GuestAdvanceRefundPayoutController.VerifiedPayoutRequest bank(boolean verified) {
         return new GuestAdvanceRefundPayoutController.VerifiedPayoutRequest(
-                "BANK_PAYMENT", "NEFT-REF-12345", "Statement debit confirmed",
+                bankAccount, "BANK_PAYMENT", "NEFT-REF-12345", "Statement debit confirmed",
                 false, verified);
     }
 
@@ -79,7 +80,18 @@ class GuestAdvanceRefundPayoutControllerTest {
         admin();
         assertThatThrownBy(() -> controller().recordVerifiedPayout(property, request,
                 new GuestAdvanceRefundPayoutController.VerifiedPayoutRequest(
-                        "CASH_PAYMENT", null, "Cash physically returned", false, false)))
+                        null, "CASH_PAYMENT", null, "Cash physically returned", false, false)))
+                .isInstanceOf(RuntimeException.class);
+        verifyNoInteractions(jdbc);
+    }
+
+    @Test
+    void bankPaymentWithoutSpecificRegisteredBankIsRejected() {
+        admin();
+        assertThatThrownBy(() -> controller().recordVerifiedPayout(property, request,
+                new GuestAdvanceRefundPayoutController.VerifiedPayoutRequest(
+                        null, "BANK_PAYMENT", "NEFT-REF-12345",
+                        "Statement debit confirmed", false, true)))
                 .isInstanceOf(RuntimeException.class);
         verifyNoInteractions(jdbc);
     }
@@ -89,7 +101,7 @@ class GuestAdvanceRefundPayoutControllerTest {
         admin();
         UUID disbursementId = UUID.randomUUID();
         when(jdbc.queryForObject(anyString(),eq(UUID.class),
-                eq(property),eq(request),eq("BANK_PAYMENT"),eq("NEFT-REF-12345"),
+                eq(property),eq(request),eq(bankAccount),eq("BANK_PAYMENT"),eq("NEFT-REF-12345"),
                 eq("Statement debit confirmed"),eq(false),eq(true),eq(verifier)))
                 .thenReturn(disbursementId);
 
@@ -98,7 +110,7 @@ class GuestAdvanceRefundPayoutControllerTest {
         assertThat(response.getBody()).containsEntry("status","POSTED")
                 .containsEntry("disbursementId",disbursementId.toString());
         verify(jdbc).queryForObject(anyString(),eq(UUID.class),
-                eq(property),eq(request),eq("BANK_PAYMENT"),eq("NEFT-REF-12345"),
+                eq(property),eq(request),eq(bankAccount),eq("BANK_PAYMENT"),eq("NEFT-REF-12345"),
                 eq("Statement debit confirmed"),eq(false),eq(true),eq(verifier));
     }
 }
