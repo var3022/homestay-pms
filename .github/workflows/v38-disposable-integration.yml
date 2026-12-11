@@ -277,9 +277,11 @@ jobs:
             IF to_regprocedure('public.fn_v48_record_verified_advance_refund(uuid,uuid,character varying,character varying,character varying,boolean,boolean,uuid)') IS NULL THEN
               RAISE EXCEPTION 'V48 posting function missing';
             END IF;
-            IF NOT has_function_privilege('pms_app',
+            -- V49 deliberately revoked direct V48 execution: use the bank-aware
+            -- wrapper. This check now proves the legacy procedure cannot bypass it.
+            IF has_function_privilege('pms_app',
               'public.fn_v48_record_verified_advance_refund(uuid,uuid,character varying,character varying,character varying,boolean,boolean,uuid)','EXECUTE') THEN
-              RAISE EXCEPTION 'V48 posting function denied to application';
+              RAISE EXCEPTION 'Legacy V48 bypasses required V49 registered-bank binding';
             END IF;
             IF has_table_privilege('pms_app','public.guest_advance_refund_disbursements','INSERT')
               OR has_table_privilege('pms_app','public.guest_advance_refund_disbursements','UPDATE')
