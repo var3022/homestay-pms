@@ -75,7 +75,7 @@ public class GuestAdvanceRefundPayoutController {
                         || request.bankAccountId() == null))
                 || ("CASH_PAYMENT".equals(request.paymentMethod())
                     && (!Boolean.TRUE.equals(request.cashDisbursedAcknowledged())
-                        || request.bankAccountId() != null)) {
+                        || request.bankAccountId() != null))) {
             throw new BusinessValidationException("Verified cash payout or bank debit reference/evidence is required");
         }
 
