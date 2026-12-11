@@ -1146,7 +1146,20 @@ public class FinanceReportingServiceImpl implements FinanceReportingService {
                            WHERE rev.property_id = je.property_id
                              AND rev.id = je.reversed_by_entry_id
                              AND rev.accounting_date <= :asOfDate
-                       )))) AS ar_collections
+                       )))) AS ar_collections,
+                    (SELECT COALESCE(SUM(p.amount), 0)
+                     FROM guest_advance_refund_disbursements p
+                     JOIN finance_journal_entries je
+                       ON je.property_id = p.property_id AND je.id = p.journal_entry_id
+                     WHERE p.property_id = :propertyId
+                       AND p.status = 'POSTED'
+                       AND je.accounting_date <= :asOfDate
+                       AND (je.status = 'POSTED' OR (je.status = 'REVERSED' AND NOT EXISTS (
+                           SELECT 1 FROM finance_journal_entries rev
+                           WHERE rev.property_id = je.property_id
+                             AND rev.id = je.reversed_by_entry_id
+                             AND rev.accounting_date <= :asOfDate
+                       )))) AS posted_advance_refunds
                 """;
 
         MapSqlParameterSource params = new MapSqlParameterSource()
@@ -1158,8 +1171,11 @@ public class FinanceReportingServiceImpl implements FinanceReportingService {
             BigDecimal earned = rs.getBigDecimal("earned_charges");
             BigDecimal applied = rs.getBigDecimal("deposit_applications");
             BigDecimal collected = rs.getBigDecimal("ar_collections");
+            BigDecimal paidAdvanceRefunds = rs.getBigDecimal("posted_advance_refunds");
             BigDecimal subledgerAr = earned.subtract(applied).subtract(collected);
-            BigDecimal subledgerUnapplied = advances.subtract(applied);
+            // Verified refunds reduce the original guest advance liability:
+            // Dr 2100 / Cr cash-bank. Review approval alone never reduces it.
+            BigDecimal subledgerUnapplied = advances.subtract(applied).subtract(paidAdvanceRefunds);
             return new SubledgerTotals(subledgerAr, subledgerUnapplied);
         });
     }
