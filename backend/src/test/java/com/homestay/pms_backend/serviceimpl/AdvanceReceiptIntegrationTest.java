@@ -1104,6 +1104,47 @@ class AdvanceReceiptIntegrationTest {
                     testPropertyA.getId(), refundId, "BANK_PAYMENT", bankRef,
                     "Bank debit separately confirmed", false, true, verifier);
             assertThat(secondPost).isEqualTo(payoutId);
+
+            // Four independent database calls race for the exact same
+            // already-verified payout; every caller must receive the one
+            // immutable settlement record rather than a second journal.
+            ExecutorService payoutRace = Executors.newFixedThreadPool(4);
+            CountDownLatch readyPayout = new CountDownLatch(4);
+            CountDownLatch startPayout = new CountDownLatch(1);
+            List<UUID> payoutResults = Collections.synchronizedList(new ArrayList<>());
+            List<Throwable> payoutErrors = Collections.synchronizedList(new ArrayList<>());
+            try {
+                for (int i = 0; i < 4; i++) {
+                    payoutRace.submit(() -> {
+                        readyPayout.countDown();
+                        try {
+                            if (!startPayout.await(5, TimeUnit.SECONDS)) {
+                                throw new IllegalStateException("Concurrent refund test could not start");
+                            }
+                            payoutResults.add(appJdbcTemplate.queryForObject(
+                                    "SELECT fn_v48_record_verified_advance_refund(?,?,?,?,?,?,?,?)",
+                                    UUID.class, testPropertyA.getId(), refundId, "BANK_PAYMENT", bankRef,
+                                    "Bank debit separately confirmed", false, true, verifier));
+                        } catch (Throwable ex) {
+                            payoutErrors.add(ex);
+                        }
+                    });
+                }
+                assertThat(readyPayout.await(10, TimeUnit.SECONDS)).isTrue();
+                startPayout.countDown();
+                payoutRace.shutdown();
+                assertThat(payoutRace.awaitTermination(30, TimeUnit.SECONDS)).isTrue();
+                assertThat(payoutErrors).as("Concurrent settlement replays should be idempotent")
+                        .isEmpty();
+                assertThat(payoutResults).hasSize(4).allMatch(payoutId::equals);
+                assertThat(appJdbcTemplate.queryForObject(
+                        "SELECT COUNT(*) FROM finance_journal_entries WHERE source_type = 'GUEST_ADVANCE_REFUND' " +
+                                "AND source_id = ?", Integer.class, payoutId)).isEqualTo(1);
+            } finally {
+                startPayout.countDown();
+                payoutRace.shutdownNow();
+            }
+
             assertThat(appJdbcTemplate.queryForObject(
                     "SELECT COUNT(*) FROM guest_advance_refund_disbursements WHERE request_id=?",
                     Integer.class,refundId)).isEqualTo(1);
