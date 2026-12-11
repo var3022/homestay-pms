@@ -5,6 +5,7 @@ import { GET as getRefundEvidence } from "../src/app/api/properties/[propertyId]
 import { POST as requestRefund } from "../src/app/api/properties/[propertyId]/finance/refund-requests/advance/route.ts";
 import { POST as reviewRefund } from "../src/app/api/properties/[propertyId]/finance/refund-requests/[requestId]/review/route.ts";
 import { POST as recordVerifiedPayout } from "../src/app/api/properties/[propertyId]/finance/refund-requests/[requestId]/verified-payout/route.ts";
+import { GET as listRefundBanks } from "../src/app/api/properties/[propertyId]/finance/refund-bank-accounts/route.ts";
 
 import { encryptSession } from "../src/lib/auth/session.ts";
 import { getSessionCookieName } from "../src/lib/auth/cookies.ts";
@@ -159,6 +160,27 @@ describe("Finance refund evidence proxy remains read-only and property-scoped", 
     }), ctxReview);
     assert.equal(denied.status, 403);
     assert.equal(lastUrl, `/api/v1/properties/${PROP}/finance/refund-requests/${requestId}/verified-payout`);
+    status = 200;
+  });
+
+  it("registered bank picker is session protected and property scoped", async () => {
+    const banksUrl = `http://localhost:3000/api/properties/${PROP}/finance/refund-bank-accounts`;
+    const ck = await cookie();
+    const invalid = await listRefundBanks(new Request(banksUrl, { headers: { cookie: ck } }),
+      context("invalid"));
+    assert.equal(invalid.status, 400);
+    const override = await listRefundBanks(new Request(banksUrl + `?propertyId=${OTHER}`, {
+      headers: { cookie: ck },
+    }), context());
+    assert.equal(override.status, 400);
+    const anonymous = await listRefundBanks(new Request(banksUrl), context());
+    assert.equal(anonymous.status, 401);
+    status = 403;
+    const restricted = await listRefundBanks(new Request(banksUrl, {
+      headers: { cookie: ck },
+    }), context());
+    assert.equal(restricted.status, 403);
+    assert.equal(lastUrl, `/api/v1/properties/${PROP}/finance/reconciliation/bank-accounts`);
     status = 200;
   });
 });
