@@ -39,7 +39,8 @@ public class GuestAdvanceRefundPayoutController {
         this.jdbc = jdbc;
     }
 
-    public record VerifiedPayoutRequest(String paymentMethod,
+    public record VerifiedPayoutRequest(UUID bankAccountId,
+                                       String paymentMethod,
                                        String externalReference,
                                        String verificationNotes,
                                        Boolean cashDisbursedAcknowledged,
@@ -70,15 +71,17 @@ public class GuestAdvanceRefundPayoutController {
                     && (request.externalReference() == null
                         || request.externalReference().isBlank()
                         || request.externalReference().length() > 128
-                        || !Boolean.TRUE.equals(request.bankDebitVerified())))
+                        || !Boolean.TRUE.equals(request.bankDebitVerified())
+                        || request.bankAccountId() == null))
                 || ("CASH_PAYMENT".equals(request.paymentMethod())
-                    && !Boolean.TRUE.equals(request.cashDisbursedAcknowledged()))) {
+                    && (!Boolean.TRUE.equals(request.cashDisbursedAcknowledged())
+                        || request.bankAccountId() != null)) {
             throw new BusinessValidationException("Verified cash payout or bank debit reference/evidence is required");
         }
 
         UUID disbursementId = jdbc.queryForObject("""
-                SELECT fn_v48_record_verified_advance_refund(?, ?, ?, ?, ?, ?, ?, ?)
-                """, UUID.class, propertyId, requestId, request.paymentMethod(),
+                SELECT fn_v49_record_verified_advance_refund(?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """, UUID.class, propertyId, requestId, request.bankAccountId(), request.paymentMethod(),
                 request.externalReference(), request.verificationNotes(),
                 Boolean.TRUE.equals(request.cashDisbursedAcknowledged()),
                 Boolean.TRUE.equals(request.bankDebitVerified()),
