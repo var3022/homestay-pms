@@ -44,6 +44,7 @@ public class GuestRefundReadController {
             String reviewDecision,
             OffsetDateTime reviewedAt,
             UUID disbursementId,
+            UUID registeredBankAccountId,
             String disbursementMethod,
             UUID journalEntryId,
             OffsetDateTime verifiedAt) {}
@@ -58,13 +59,16 @@ public class GuestRefundReadController {
                        r.source_type, r.amount, r.currency, r.status, r.reason,
                        r.evidence_reference, r.requested_at,
                        d.decision, d.decided_at,
-                       p.id AS disbursement_id, p.payment_method AS disbursement_method,
+                       p.id AS disbursement_id, b.bank_account_id AS registered_bank_account_id,
+                       p.payment_method AS disbursement_method,
                        p.journal_entry_id, p.verified_at
                 FROM guest_refund_requests r
                 LEFT JOIN guest_refund_review_decisions d
                   ON d.property_id = r.property_id AND d.request_id = r.id
                 LEFT JOIN guest_advance_refund_disbursements p
                   ON p.property_id = r.property_id AND p.request_id = r.id
+                LEFT JOIN guest_advance_refund_bank_evidence b
+                  ON b.property_id = p.property_id AND b.disbursement_id = p.id
                 WHERE r.property_id = ?
                 ORDER BY r.requested_at DESC, r.id DESC
                 LIMIT 100
@@ -83,6 +87,7 @@ public class GuestRefundReadController {
                         rs.getString("decision"),
                         rs.getObject("decided_at", OffsetDateTime.class),
                         rs.getObject("disbursement_id", UUID.class),
+                        rs.getObject("registered_bank_account_id", UUID.class),
                         rs.getString("disbursement_method"),
                         rs.getObject("journal_entry_id", UUID.class),
                         rs.getObject("verified_at", OffsetDateTime.class)),
