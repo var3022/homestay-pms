@@ -1006,7 +1006,7 @@ class AdvanceReceiptIntegrationTest {
 
     @Test
     @DisplayName("V45-V48: authenticated-role source reservation, independent review and verified refund journal")
-    void testV48_SourceLinkedVerifiedAdvanceRefundIsBalancedAndIdempotent() {
+    void testV48_SourceLinkedVerifiedAdvanceRefundIsBalancedAndIdempotent() throws InterruptedException {
         AdvanceReceiptCreateRequest receiptRequest = new AdvanceReceiptCreateRequest();
         receiptRequest.setPaymentMethod(PaymentMethod.CASH);
         receiptRequest.setAmount(new BigDecimal("5000.00"));
