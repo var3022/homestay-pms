@@ -1,8 +1,13 @@
 name: V38 Disposable Combined Integration
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 on:
   push:
     branches:
       - integration/v38-disposable-validation
+      - feature/guest-refund-safety-foundation
   workflow_dispatch:
 
 permissions:
@@ -115,11 +120,208 @@ jobs:
           GRANT USAGE ON SCHEMA public TO pms_app, pms_auth, pms_finance_admin, pms_recon;
           SQL
           psql -v ON_ERROR_STOP=1 -c 'CREATE DATABASE v8_clean_validation_db OWNER pms_admin;'
-      - name: Migrate complete V1-V42 schema with Flyway on disposable database
+      - name: Migrate complete schema with Flyway on disposable database
         working-directory: backend
         env:
           CI_V38_DB_BOOTSTRAP: "true"
         run: mvn -B -ntp '-Dtest=CiV38FlywayBootstrapTest' test
+      - name: Verify V43 refund request schema is non-executable
+        env:
+          PGUSER: postgres
+          PGPASSWORD: ci_postgres_only
+        shell: bash
+        run: |
+          psql -v ON_ERROR_STOP=1 <<'SQL'
+          DO $refund_guard$
+          BEGIN
+              IF NOT EXISTS (
+                  SELECT 1 FROM pg_class WHERE oid = 'public.guest_refund_requests'::regclass
+              ) THEN
+                  RAISE EXCEPTION 'Missing V43 refund request table';
+              END IF;
+              IF NOT EXISTS (
+                  SELECT 1 FROM pg_trigger
+                  WHERE tgrelid = 'public.guest_refund_requests'::regclass
+                    AND tgname = 'trg_v43_validate_guest_refund_request'
+                    AND NOT tgisinternal
+              ) THEN
+                  RAISE EXCEPTION 'Missing refund source/immutability trigger';
+              END IF;
+              IF has_table_privilege('pms_app', 'public.guest_refund_requests', 'INSERT')
+                 OR has_table_privilege('pms_app', 'public.guest_refund_requests', 'UPDATE')
+                 OR has_table_privilege('pms_app', 'public.guest_refund_requests', 'DELETE')
+                 OR NOT has_table_privilege('pms_app', 'public.guest_refund_requests', 'SELECT') THEN
+                  RAISE EXCEPTION 'Refund runtime table privileges are unsafe';
+              END IF;
+              IF has_function_privilege('pms_app', 'public.fn_v43_validate_guest_refund_request()', 'EXECUTE') THEN
+                  RAISE EXCEPTION 'Runtime app can execute restricted V43 trigger function';
+              END IF;
+          END $refund_guard$;
+          SQL
+      - name: Verify V44 refund review is immutable and privileged
+        env:
+          PGUSER: postgres
+          PGPASSWORD: ci_postgres_only
+        shell: bash
+        run: |
+          psql -v ON_ERROR_STOP=1 <<'SQL'
+          DO $refund_review_guard$
+          BEGIN
+              IF to_regclass('public.guest_refund_review_decisions') IS NULL THEN
+                  RAISE EXCEPTION 'Missing V44 refund review decisions';
+              END IF;
+              IF NOT EXISTS (
+                  SELECT 1 FROM pg_trigger
+                  WHERE tgrelid = 'public.guest_refund_review_decisions'::regclass
+                    AND tgname = 'trg_v44_validate_guest_refund_review'
+                    AND NOT tgisinternal
+              ) THEN
+                  RAISE EXCEPTION 'Missing V44 independent review trigger';
+              END IF;
+              IF has_table_privilege('pms_app', 'public.guest_refund_review_decisions', 'INSERT')
+                 OR has_table_privilege('pms_app', 'public.guest_refund_review_decisions', 'UPDATE')
+                 OR has_table_privilege('pms_app', 'public.guest_refund_review_decisions', 'DELETE')
+                 OR NOT has_table_privilege('pms_app', 'public.guest_refund_review_decisions', 'SELECT') THEN
+                  RAISE EXCEPTION 'Unsafe runtime refund review privileges';
+              END IF;
+              IF has_function_privilege('pms_app', 'public.fn_v44_validate_guest_refund_review()', 'EXECUTE') THEN
+                  RAISE EXCEPTION 'Refund review trigger function is executable by app';
+              END IF;
+              IF NOT EXISTS (
+                  SELECT 1 FROM pg_constraint
+                  WHERE conrelid = 'public.guest_refund_review_decisions'::regclass
+                    AND conname = 'uq_refund_review_request'
+              ) THEN
+                  RAISE EXCEPTION 'Duplicate refund reviews are not constrained';
+              END IF;
+          END $refund_review_guard$;
+          SQL
+      - name: Verify V45 advance request is callable only through narrow function
+        env:
+          PGUSER: postgres
+          PGPASSWORD: ci_postgres_only
+        run: |
+          psql -v ON_ERROR_STOP=1 <<'SQL'
+          DO $v45_guard$
+          BEGIN
+            IF to_regprocedure('public.fn_v45_submit_advance_refund_request(uuid,uuid,uuid,numeric,character varying,character varying,character varying,uuid)') IS NULL THEN
+              RAISE EXCEPTION 'Missing V45 advance refund request function';
+            END IF;
+            IF NOT has_function_privilege('pms_app',
+                 'public.fn_v45_submit_advance_refund_request(uuid,uuid,uuid,numeric,character varying,character varying,character varying,uuid)', 'EXECUTE') THEN
+              RAISE EXCEPTION 'V45 request function not available to application';
+            END IF;
+            IF has_function_privilege('pms_auth',
+                 'public.fn_v45_submit_advance_refund_request(uuid,uuid,uuid,numeric,character varying,character varying,character varying,uuid)', 'EXECUTE')
+               OR has_function_privilege('pms_recon',
+                 'public.fn_v45_submit_advance_refund_request(uuid,uuid,uuid,numeric,character varying,character varying,character varying,uuid)', 'EXECUTE')
+               OR has_table_privilege('pms_app','public.guest_refund_requests','INSERT') THEN
+              RAISE EXCEPTION 'V45 grants exceed minimum authority';
+            END IF;
+          END $v45_guard$;
+          SQL
+      - name: Verify V46 approval entrypoint and read-only decision evidence
+        env:
+          PGUSER: postgres
+          PGPASSWORD: ci_postgres_only
+        run: |
+          psql -v ON_ERROR_STOP=1 <<'SQL'
+          DO $v46_guard$
+          BEGIN
+            IF to_regprocedure('public.fn_v46_review_advance_refund_request(uuid,uuid,character varying,character varying,character varying,uuid)') IS NULL THEN
+              RAISE EXCEPTION 'Missing V46 independent review function';
+            END IF;
+            IF NOT has_function_privilege('pms_app',
+                 'public.fn_v46_review_advance_refund_request(uuid,uuid,character varying,character varying,character varying,uuid)', 'EXECUTE') THEN
+              RAISE EXCEPTION 'V46 review entrypoint not executable by application';
+            END IF;
+            IF has_function_privilege('pms_auth',
+                 'public.fn_v46_review_advance_refund_request(uuid,uuid,character varying,character varying,character varying,uuid)', 'EXECUTE')
+               OR has_table_privilege('pms_app','public.guest_refund_review_decisions','INSERT')
+               OR has_table_privilege('pms_app','public.guest_refund_review_decisions','UPDATE')
+               OR has_table_privilege('pms_app','public.guest_refund_review_decisions','DELETE') THEN
+              RAISE EXCEPTION 'V46 grants exceed minimum authority';
+            END IF;
+          END $v46_guard$;
+          SQL
+      - name: Verify V47 deposit application reservation guard
+        env:
+          PGUSER: postgres
+          PGPASSWORD: ci_postgres_only
+        run: |
+          psql -v ON_ERROR_STOP=1 <<'SQL'
+          DO $v47_guard$
+          BEGIN
+            IF NOT EXISTS (
+              SELECT 1 FROM pg_trigger
+              WHERE tgrelid = 'public.guest_deposit_applications'::regclass
+                AND tgname = 'trg_v47_preserve_refund_liability'
+                AND NOT tgisinternal
+            ) THEN
+              RAISE EXCEPTION 'V47 refund reservation guard is not installed';
+            END IF;
+            IF has_function_privilege('pms_app',
+                 'public.fn_v47_prevent_deposit_application_over_refund_reservation()', 'EXECUTE') THEN
+              RAISE EXCEPTION 'Application should not invoke V47 trigger directly';
+            END IF;
+          END $v47_guard$;
+          SQL
+      - name: Verify V48 immutable payout and balanced journal guard
+        env:
+          PGUSER: postgres
+          PGPASSWORD: ci_postgres_only
+        run: |
+          psql -v ON_ERROR_STOP=1 <<'SQL'
+          DO $v48_guard$
+          BEGIN
+            IF to_regprocedure('public.fn_v48_record_verified_advance_refund(uuid,uuid,character varying,character varying,character varying,boolean,boolean,uuid)') IS NULL THEN
+              RAISE EXCEPTION 'V48 posting function missing';
+            END IF;
+            -- V49 deliberately revoked direct V48 execution: use the bank-aware
+            -- wrapper. This check now proves the legacy procedure cannot bypass it.
+            IF has_function_privilege('pms_app',
+              'public.fn_v48_record_verified_advance_refund(uuid,uuid,character varying,character varying,character varying,boolean,boolean,uuid)','EXECUTE') THEN
+              RAISE EXCEPTION 'Legacy V48 bypasses required V49 registered-bank binding';
+            END IF;
+            IF has_table_privilege('pms_app','public.guest_advance_refund_disbursements','INSERT')
+              OR has_table_privilege('pms_app','public.guest_advance_refund_disbursements','UPDATE')
+              OR has_table_privilege('pms_app','public.guest_advance_refund_disbursements','DELETE')
+              OR has_function_privilege('pms_auth',
+                'public.fn_v48_record_verified_advance_refund(uuid,uuid,character varying,character varying,character varying,boolean,boolean,uuid)','EXECUTE') THEN
+              RAISE EXCEPTION 'Refund payout ledger privileges unsafe';
+            END IF;
+            IF NOT EXISTS(SELECT 1 FROM pg_trigger WHERE tgrelid='public.guest_advance_refund_disbursements'::regclass
+                           AND tgname='trg_v48_refund_disbursement_integrity' AND NOT tgisinternal) THEN
+              RAISE EXCEPTION 'V48 payout audit/integrity trigger missing';
+            END IF;
+          END $v48_guard$;
+          SQL
+      - name: Verify V49 registered bank binding is mandatory for payout
+        env:
+          PGUSER: postgres
+          PGPASSWORD: ci_postgres_only
+        run: |
+          psql -v ON_ERROR_STOP=1 <<'SQL'
+          DO $v49_guard$
+          BEGIN
+            IF to_regprocedure('public.fn_v49_record_verified_advance_refund(uuid,uuid,uuid,character varying,character varying,character varying,boolean,boolean,uuid)') IS NULL THEN
+              RAISE EXCEPTION 'V49 bank-account-bound refund entrypoint missing';
+            END IF;
+            IF has_function_privilege('pms_app',
+               'public.fn_v48_record_verified_advance_refund(uuid,uuid,character varying,character varying,character varying,boolean,boolean,uuid)', 'EXECUTE') THEN
+              RAISE EXCEPTION 'Old V48 payout entrypoint still bypasses registered bank binding';
+            END IF;
+            IF NOT has_function_privilege('pms_app',
+               'public.fn_v49_record_verified_advance_refund(uuid,uuid,uuid,character varying,character varying,character varying,boolean,boolean,uuid)', 'EXECUTE') THEN
+              RAISE EXCEPTION 'V49 payout entrypoint is unavailable';
+            END IF;
+            IF has_table_privilege('pms_app','public.guest_advance_refund_bank_evidence','INSERT')
+                OR has_table_privilege('pms_app','public.guest_advance_refund_bank_evidence','UPDATE')
+                OR has_table_privilege('pms_app','public.guest_advance_refund_bank_evidence','DELETE') THEN
+              RAISE EXCEPTION 'Refund bank provenance evidence must remain immutable';
+            END IF;
+          END $v49_guard$;
+          SQL
       - name: Apply restricted runtime grants
         env:
           PGUSER: postgres
@@ -132,6 +334,9 @@ jobs:
       - name: Combined finance PostgreSQL integration tests
         working-directory: backend
         run: mvn -B -ntp '-Dtest=FinanceBankAccountIntegrationTest,FinanceBankStatementImportIntegrationTest,FinanceBankReconciliationMatchingIntegrationTest,FinanceBankReconciliationSessionIntegrationTest,FinanceBankReconciliationFinalizationIntegrationTest' test
+      - name: Verified guest advance refund request approval and ledger integration test
+        working-directory: backend
+        run: mvn -B -ntp '-Dtest=AdvanceReceiptIntegrationTest#testV49_SourceLinkedVerifiedAdvanceRefundIsBalancedAndIdempotent' test
       - name: Combined booking PostgreSQL integration tests
         working-directory: backend
         run: mvn -B -ntp '-Dtest=ReservationInventoryConcurrencyIntegrationTest,ReservationCalendarIntegrationTest,PublicAvailabilityHttpIntegrationTest,PublicBookingHoldIntegrationTest,PublicBookingApprovedRateIntegrationTest' test

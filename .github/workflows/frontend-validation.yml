@@ -1,10 +1,15 @@
 name: PMS Frontend Validation
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 on:
   push:
     branches:
       - feature/la-vivante-public-site
       - feature/public-live-booking
+      - feature/guest-refund-safety-foundation
   pull_request:
     paths:
       - "frontend/**"

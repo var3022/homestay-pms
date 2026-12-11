@@ -424,6 +424,12 @@ export default function FinanceDashboardPage() {
                 Cashbook
               </Link>
               <Link
+                href="/dashboard/finance/refund-requests"
+                className="rounded-lg px-3 py-2 text-xs text-[#59675e] hover:bg-[#f3f5f1]"
+              >
+                Refund Evidence (Read-only)
+              </Link>
+              <Link
                 href="/dashboard/finance/bankbook"
                 className="rounded-lg px-3 py-2 text-xs text-[#59675e] hover:bg-[#f3f5f1]"
               >
@@ -526,6 +532,12 @@ export default function FinanceDashboardPage() {
                     className="rounded-full border border-[#dce2d9] bg-white px-4 py-2 text-xs font-medium text-[#294638] transition hover:bg-[#f5f6f3]"
                   >
                     Cashbook
+                  </Link>
+                  <Link
+                    href="/dashboard/finance/refund-requests"
+                    className="rounded-full border border-[#dce2d9] bg-white px-4 py-2 text-xs font-medium text-[#294638] transition hover:bg-[#f5f6f3]"
+                  >
+                    Refund Evidence
                   </Link>
                   <Link
                     href="/dashboard/finance/bankbook"

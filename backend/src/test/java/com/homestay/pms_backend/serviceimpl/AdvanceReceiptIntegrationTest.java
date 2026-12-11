@@ -29,6 +29,7 @@ import com.homestay.pms_backend.repository.PropertyRepository;
 import com.homestay.pms_backend.repository.ReservationRepository;
 import com.homestay.pms_backend.repository.RoomTypeRepository;
 import com.homestay.pms_backend.service.AdvanceReceiptService;
+import com.homestay.pms_backend.service.FinanceReportingService;
 import com.homestay.pms_backend.service.FolioService;
 import com.homestay.pms_backend.service.ReservationService;
 import com.homestay.pms_backend.test.IsolatedDatabaseTest;
@@ -66,6 +67,9 @@ class AdvanceReceiptIntegrationTest {
 
     @Autowired
     private AdvanceReceiptService advanceReceiptService;
+
+    @Autowired
+    private FinanceReportingService financeReportingService;
 
     @Autowired
     private FolioService folioService;
@@ -1002,5 +1006,351 @@ class AdvanceReceiptIntegrationTest {
                 debitAccount, creditAccount, postedJournalId
         )).isInstanceOf(DataAccessException.class)
           .hasMessageContaining("Financial integrity violation");
+    }
+
+    @Test
+    @DisplayName("V45-V48: authenticated-role source reservation, independent review and verified refund journal")
+    void testV49_SourceLinkedVerifiedAdvanceRefundIsBalancedAndIdempotent() throws InterruptedException {
+        AdvanceReceiptCreateRequest receiptRequest = new AdvanceReceiptCreateRequest();
+        receiptRequest.setPaymentMethod(PaymentMethod.CASH);
+        receiptRequest.setAmount(new BigDecimal("5000.00"));
+        AdvanceReceiptResponse postedReceipt = advanceReceiptService.recordAdvanceReceipt(
+                testFolio.getId(), UUID.randomUUID().toString(), receiptRequest);
+
+        JdbcTemplate admin = createAdminJdbcTemplate();
+        UUID requester = UUID.randomUUID();
+        UUID reviewer = UUID.randomUUID();
+        UUID verifier = UUID.randomUUID();
+        String hash = "$2a$12$" + "A".repeat(53);
+        String suffix = UUID.randomUUID().toString().replace("-", "");
+        try {
+            admin.update("INSERT INTO staff_users(id,email,password_hash,first_name) VALUES(?,?,?,'QA')",
+                    requester, "refund-req-" + suffix + "@example.test", hash);
+            admin.update("INSERT INTO staff_users(id,email,password_hash,first_name) VALUES(?,?,?,'QA')",
+                    reviewer, "refund-review-" + suffix + "@example.test", hash);
+            admin.update("INSERT INTO staff_users(id,email,password_hash,first_name) VALUES(?,?,?,'QA')",
+                    verifier, "refund-verifier-" + suffix + "@example.test", hash);
+            admin.update("INSERT INTO staff_property_roles(staff_user_id,property_id,role_code) VALUES(?,?,'RECEPTIONIST')",
+                    requester,testPropertyA.getId());
+            admin.update("INSERT INTO staff_property_roles(staff_user_id,property_id,role_code) VALUES(?,?,'PROPERTY_ADMIN')",
+                    reviewer,testPropertyA.getId());
+            admin.update("INSERT INTO staff_property_roles(staff_user_id,property_id,role_code) VALUES(?,?,'PROPERTY_ADMIN')",
+                    verifier,testPropertyA.getId());
+            UUID bankId = UUID.randomUUID();
+            admin.update("""
+                    INSERT INTO finance_bank_accounts (
+                      id,property_id,gl_account_id,account_label,bank_name,
+                      account_type,currency,created_by)
+                    SELECT ?,a.property_id,a.id,?,'Synthetic Bank',
+                      'CURRENT','INR','test-refund'
+                    FROM finance_accounts a
+                    WHERE a.property_id=? AND a.account_code='1020'
+                    """, bankId, "Refund Test Bank " + suffix, testPropertyA.getId());
+
+
+            String key = UUID.randomUUID().toString();
+            UUID refundId = appJdbcTemplate.queryForObject(
+                    "SELECT fn_v45_submit_advance_refund_request(?,?,?,?,?,?,?,?)", UUID.class,
+                    testPropertyA.getId(), testFolio.getId(), postedReceipt.getId(),
+                    new BigDecimal("2000.00"), "Cancelled before check-in", "Receipt evidence signed",
+                    key, requester);
+            UUID replay = appJdbcTemplate.queryForObject(
+                    "SELECT fn_v45_submit_advance_refund_request(?,?,?,?,?,?,?,?)", UUID.class,
+                    testPropertyA.getId(), testFolio.getId(), postedReceipt.getId(),
+                    new BigDecimal("2000.00"), "Cancelled before check-in", "Receipt evidence signed",
+                    key, requester);
+            assertThat(replay).isEqualTo(refundId);
+
+            assertThatThrownBy(() -> appJdbcTemplate.queryForObject(
+                    "SELECT fn_v45_submit_advance_refund_request(?,?,?,?,?,?,?,?)", UUID.class,
+                    testPropertyA.getId(), testFolio.getId(), postedReceipt.getId(),
+                    new BigDecimal("3500.00"), "Over-reserving liability", "Receipt evidence signed",
+                    UUID.randomUUID().toString(), requester)).isInstanceOf(DataAccessException.class);
+
+            assertThatThrownBy(() -> appJdbcTemplate.queryForObject(
+                    "SELECT fn_v46_review_advance_refund_request(?,?,?,?,?,?)", UUID.class,
+                    testPropertyA.getId(), refundId, "APPROVED", "Self review", "Self evidence",
+                    requester)).isInstanceOf(DataAccessException.class);
+
+            UUID reviewId = appJdbcTemplate.queryForObject(
+                    "SELECT fn_v46_review_advance_refund_request(?,?,?,?,?,?)", UUID.class,
+                    testPropertyA.getId(), refundId, "APPROVED", "Original receipt checked",
+                    "Independent approval evidence", reviewer);
+            assertThat(reviewId).isNotNull();
+            assertThatThrownBy(() -> appJdbcTemplate.queryForObject(
+                    "SELECT fn_v49_record_verified_advance_refund(?,?,?,?,?,?,?,?,?)", UUID.class,
+                    testPropertyA.getId(), refundId, bankId, "BANK_PAYMENT", "UTR-" + suffix,
+                    "Bank debit separately confirmed", false, true, reviewer))
+                    .isInstanceOf(DataAccessException.class);
+            assertThatThrownBy(() -> appJdbcTemplate.queryForObject(
+                    "SELECT fn_v49_record_verified_advance_refund(?,?,?,?,?,?,?,?,?)", UUID.class,
+                    testPropertyA.getId(), refundId, bankId, "BANK_PAYMENT", "UTR-" + suffix,
+                    "Bank debit separately confirmed", false, false, verifier))
+                    .isInstanceOf(DataAccessException.class);
+
+            String bankRef = "UTR-" + suffix;
+            UUID payoutId = appJdbcTemplate.queryForObject(
+                    "SELECT fn_v49_record_verified_advance_refund(?,?,?,?,?,?,?,?,?)", UUID.class,
+                    testPropertyA.getId(), refundId, bankId, "BANK_PAYMENT", bankRef,
+                    "Bank debit separately confirmed", false, true, verifier);
+            assertThat(payoutId).isNotNull();
+            assertThat(appJdbcTemplate.queryForObject(
+                    "SELECT status FROM guest_advance_refund_disbursements WHERE id=?", String.class, payoutId))
+                    .isEqualTo("POSTED");
+            // The business dashboard MUST reconcile liabilities after actual
+            // settlement; before this fix, its subledger overstated advances
+            // because it omitted the posted Dr 2100 refund.
+            var afterBankRefund = financeReportingService.getDashboard(
+                    testPropertyA.getId(), null, null, null, null);
+            assertThat(afterBankRefund.getAsOfBalances().getUnappliedGuestAdvances())
+                    .isEqualByComparingTo("3000.00");
+            assertThat(afterBankRefund.getReconciliation().isUnappliedAdvancesSubledgerReconciled())
+                    .isTrue();
+            assertThat(afterBankRefund.getReconciliation().getUnappliedAdvancesSubledgerDifference())
+                    .isEqualByComparingTo("0.00");
+            UUID journal = appJdbcTemplate.queryForObject(
+                    "SELECT journal_entry_id FROM guest_advance_refund_disbursements WHERE id=?", UUID.class, payoutId);
+            assertThat(appJdbcTemplate.queryForObject(
+                    "SELECT status FROM finance_journal_entries WHERE id=?", String.class, journal))
+                    .isEqualTo("POSTED");
+            List<Map<String, Object>> lines = appJdbcTemplate.queryForList(
+                    "SELECT a.account_code,l.debit_amount,l.credit_amount FROM finance_journal_lines l " +
+                            "JOIN finance_accounts a ON a.property_id=l.property_id AND a.id=l.account_id " +
+                            "WHERE l.journal_entry_id=? ORDER BY l.line_number",journal);
+            assertThat(lines).hasSize(2);
+            assertThat(lines.get(0).get("account_code")).isEqualTo("2100");
+            assertThat(new BigDecimal(lines.get(0).get("debit_amount").toString()))
+                    .isEqualByComparingTo("2000.00");
+            assertThat(lines.get(1).get("account_code")).isEqualTo("1020");
+            assertThat(new BigDecimal(lines.get(1).get("credit_amount").toString()))
+                    .isEqualByComparingTo("2000.00");
+
+            UUID secondPost = appJdbcTemplate.queryForObject(
+                    "SELECT fn_v49_record_verified_advance_refund(?,?,?,?,?,?,?,?,?)", UUID.class,
+                    testPropertyA.getId(), refundId, bankId, "BANK_PAYMENT", bankRef,
+                    "Bank debit separately confirmed", false, true, verifier);
+            assertThat(secondPost).isEqualTo(payoutId);
+
+            // Four independent database calls race for the exact same
+            // already-verified payout; every caller must receive the one
+            // immutable settlement record rather than a second journal.
+            ExecutorService payoutRace = Executors.newFixedThreadPool(4);
+            CountDownLatch readyPayout = new CountDownLatch(4);
+            CountDownLatch startPayout = new CountDownLatch(1);
+            List<UUID> payoutResults = Collections.synchronizedList(new ArrayList<>());
+            List<Throwable> payoutErrors = Collections.synchronizedList(new ArrayList<>());
+            try {
+                for (int i = 0; i < 4; i++) {
+                    payoutRace.submit(() -> {
+                        readyPayout.countDown();
+                        try {
+                            if (!startPayout.await(5, TimeUnit.SECONDS)) {
+                                throw new IllegalStateException("Concurrent refund test could not start");
+                            }
+                            payoutResults.add(appJdbcTemplate.queryForObject(
+                                    "SELECT fn_v49_record_verified_advance_refund(?,?,?,?,?,?,?,?,?)",
+                                    UUID.class, testPropertyA.getId(), refundId, bankId, "BANK_PAYMENT", bankRef,
+                                    "Bank debit separately confirmed", false, true, verifier));
+                        } catch (Throwable ex) {
+                            payoutErrors.add(ex);
+                        }
+                    });
+                }
+                assertThat(readyPayout.await(10, TimeUnit.SECONDS)).isTrue();
+                startPayout.countDown();
+                payoutRace.shutdown();
+                assertThat(payoutRace.awaitTermination(30, TimeUnit.SECONDS)).isTrue();
+                assertThat(payoutErrors).as("Concurrent settlement replays should be idempotent")
+                        .isEmpty();
+                assertThat(payoutResults).hasSize(4).allMatch(payoutId::equals);
+                assertThat(appJdbcTemplate.queryForObject(
+                        "SELECT COUNT(*) FROM finance_journal_entries WHERE source_type = 'GUEST_ADVANCE_REFUND' " +
+                                "AND source_id = ?", Integer.class, payoutId)).isEqualTo(1);
+            } finally {
+                startPayout.countDown();
+                payoutRace.shutdownNow();
+            }
+
+            assertThat(appJdbcTemplate.queryForObject(
+                    "SELECT COUNT(*) FROM guest_advance_refund_disbursements WHERE request_id=?",
+                    Integer.class,refundId)).isEqualTo(1);
+            // Rejected requests release their own hold, without affecting prior
+            // bank settlements. Cash settlements must use the same journal rules.
+            UUID rejectedRequest = appJdbcTemplate.queryForObject(
+                    "SELECT fn_v45_submit_advance_refund_request(?,?,?,?,?,?,?,?)", UUID.class,
+                    testPropertyA.getId(), testFolio.getId(), postedReceipt.getId(),
+                    new BigDecimal("2500.00"), "Cancellation pending policy review",
+                    "Independent cash review document", UUID.randomUUID().toString(), requester);
+            UUID rejectionId = appJdbcTemplate.queryForObject(
+                    "SELECT fn_v46_review_advance_refund_request(?,?,?,?,?,?)", UUID.class,
+                    testPropertyA.getId(), rejectedRequest, "REJECTED", "Insufficient cancellation evidence",
+                    "Review attachment B", reviewer);
+            assertThat(rejectionId).isNotNull();
+            UUID cashRequest = appJdbcTemplate.queryForObject(
+                    "SELECT fn_v45_submit_advance_refund_request(?,?,?,?,?,?,?,?)", UUID.class,
+                    testPropertyA.getId(), testFolio.getId(), postedReceipt.getId(),
+                    new BigDecimal("2500.00"), "Cancellation documentation supplied",
+                    "Signed cash refund evidence", UUID.randomUUID().toString(), requester);
+            assertThat(cashRequest).isNotNull();
+            assertThat(appJdbcTemplate.queryForObject(
+                    "SELECT fn_v46_review_advance_refund_request(?,?,?,?,?,?)", UUID.class,
+                    testPropertyA.getId(), cashRequest, "APPROVED", "Independently checked",
+                    "Independent cash approval", reviewer)).isNotNull();
+            assertThatThrownBy(() -> appJdbcTemplate.queryForObject(
+                    "SELECT fn_v49_record_verified_advance_refund(?,?,?,?,?,?,?,?,?)", UUID.class,
+                    testPropertyA.getId(), cashRequest, null, "CASH_PAYMENT", null,
+                    "Cash returned with witness confirmation", false, false, verifier))
+                    .isInstanceOf(DataAccessException.class);
+            UUID cashPayout = appJdbcTemplate.queryForObject(
+                    "SELECT fn_v49_record_verified_advance_refund(?,?,?,?,?,?,?,?,?)", UUID.class,
+                    testPropertyA.getId(), cashRequest, null, "CASH_PAYMENT", null,
+                    "Cash returned with witness confirmation", true, false, verifier);
+            assertThat(cashPayout).isNotNull();
+            UUID cashJournal = appJdbcTemplate.queryForObject(
+                    "SELECT journal_entry_id FROM guest_advance_refund_disbursements WHERE id=?",
+                    UUID.class,cashPayout);
+            List<Map<String,Object>> cashLines = appJdbcTemplate.queryForList(
+                    "SELECT a.account_code,l.debit_amount,l.credit_amount FROM finance_journal_lines l " +
+                            "JOIN finance_accounts a ON a.property_id=l.property_id AND a.id=l.account_id " +
+                            "WHERE l.journal_entry_id=? ORDER BY l.line_number", cashJournal);
+            assertThat(cashLines).hasSize(2);
+            assertThat(cashLines.get(0).get("account_code")).isEqualTo("2100");
+            assertThat(cashLines.get(1).get("account_code")).isEqualTo("1010");
+            assertThat(new BigDecimal(cashLines.get(1).get("credit_amount").toString()))
+                    .isEqualByComparingTo("2500.00");
+            var afterCashRefund = financeReportingService.getDashboard(
+                    testPropertyA.getId(), null, null, null, null);
+            assertThat(afterCashRefund.getAsOfBalances().getUnappliedGuestAdvances())
+                    .isEqualByComparingTo("500.00");
+            assertThat(afterCashRefund.getReconciliation().isUnappliedAdvancesSubledgerReconciled())
+                    .isTrue();
+            assertThat(afterCashRefund.getReconciliation().getUnappliedAdvancesSubledgerDifference())
+                    .isEqualByComparingTo("0.00");
+            assertThatThrownBy(() -> appJdbcTemplate.queryForObject(
+                    "SELECT fn_v45_submit_advance_refund_request(?,?,?,?,?,?,?,?)", UUID.class,
+                    testPropertyA.getId(), testFolio.getId(), postedReceipt.getId(),
+                    new BigDecimal("600.00"), "Would overdraw remaining advance",
+                    "Reconciliation discrepancy", UUID.randomUUID().toString(), requester))
+                    .isInstanceOf(DataAccessException.class);
+
+            // The receipt has ₹500 remaining after ₹2,000 bank and ₹2,500
+            // cash refunds. Two competing ₹400 reservations must serialize
+            // on the folio and never reserve ₹800 of the last ₹500.
+            ExecutorService reservationRace = Executors.newFixedThreadPool(2);
+            CountDownLatch reservationReady = new CountDownLatch(2);
+            CountDownLatch reservationGo = new CountDownLatch(1);
+            List<UUID> createdReservations = Collections.synchronizedList(new ArrayList<>());
+            List<Throwable> rejectedReservations = Collections.synchronizedList(new ArrayList<>());
+            try {
+                for (int i = 0; i < 2; i++) {
+                    reservationRace.submit(() -> {
+                        reservationReady.countDown();
+                        try {
+                            if (!reservationGo.await(5, TimeUnit.SECONDS)) {
+                                throw new IllegalStateException("Concurrent reservation did not start");
+                            }
+                            UUID created = appJdbcTemplate.queryForObject(
+                                    "SELECT fn_v45_submit_advance_refund_request(?,?,?,?,?,?,?,?)",
+                                    UUID.class, testPropertyA.getId(), testFolio.getId(),
+                                    postedReceipt.getId(), new BigDecimal("400.00"),
+                                    "Guest requests remaining unused funds",
+                                    "Validated original advance receipt",
+                                    UUID.randomUUID().toString(), requester);
+                            createdReservations.add(created);
+                        } catch (DataAccessException expectedOverReservation) {
+                            rejectedReservations.add(expectedOverReservation);
+                        } catch (Throwable unexpected) {
+                            rejectedReservations.add(unexpected);
+                        }
+                    });
+                }
+                assertThat(reservationReady.await(10, TimeUnit.SECONDS)).isTrue();
+                reservationGo.countDown();
+                reservationRace.shutdown();
+                assertThat(reservationRace.awaitTermination(30, TimeUnit.SECONDS)).isTrue();
+                assertThat(createdReservations).as("One ₹400 reservation can succeed").hasSize(1);
+                assertThat(rejectedReservations).as("The competing ₹400 reservation must be denied")
+                        .hasSize(1).allMatch(DataAccessException.class::isInstance);
+                assertThat(appJdbcTemplate.queryForObject(
+                        "SELECT COALESCE(SUM(r.amount),0) FROM guest_refund_requests r " +
+                                "LEFT JOIN guest_refund_review_decisions d " +
+                                "ON d.property_id=r.property_id AND d.request_id=r.id " +
+                                "WHERE r.property_id=? AND r.original_advance_receipt_id=? " +
+                                "AND d.decision IS DISTINCT FROM 'REJECTED'",
+                        BigDecimal.class, testPropertyA.getId(), postedReceipt.getId()))
+                        .isEqualByComparingTo("4900.00");
+                UUID racingRequestId = createdReservations.get(0);
+                UUID independentReview = appJdbcTemplate.queryForObject(
+                        "SELECT fn_v46_review_advance_refund_request(?,?,?,?,?,?)", UUID.class,
+                        testPropertyA.getId(), racingRequestId, "APPROVED",
+                        "Remaining receipt balance independently checked",
+                        "Concurrent payout test review", reviewer);
+                assertThat(independentReview).isNotNull();
+
+                // This time race the FIRST accounting post (not just a replay
+                // after posting). The parent folio lock and unique payout FK
+                // must result in one disbursement AND one posted journal.
+                ExecutorService initialPayoutRace = Executors.newFixedThreadPool(4);
+                CountDownLatch initialReady = new CountDownLatch(4);
+                CountDownLatch initialGo = new CountDownLatch(1);
+                List<UUID> initialPayoutResults = Collections.synchronizedList(new ArrayList<>());
+                List<Throwable> initialPayoutErrors = Collections.synchronizedList(new ArrayList<>());
+                try {
+                    for (int i = 0; i < 4; i++) {
+                        initialPayoutRace.submit(() -> {
+                            initialReady.countDown();
+                            try {
+                                if (!initialGo.await(5, TimeUnit.SECONDS)) {
+                                    throw new IllegalStateException("Initial payout race was not released");
+                                }
+                                initialPayoutResults.add(appJdbcTemplate.queryForObject(
+                                        "SELECT fn_v49_record_verified_advance_refund(?,?,?,?,?,?,?,?,?)",
+                                        UUID.class, testPropertyA.getId(), racingRequestId, null,
+                                        "CASH_PAYMENT", null, "Independent cash handover evidenced",
+                                        true, false, verifier));
+                            } catch (Throwable error) {
+                                initialPayoutErrors.add(error);
+                            }
+                        });
+                    }
+                    assertThat(initialReady.await(10, TimeUnit.SECONDS)).isTrue();
+                    initialGo.countDown();
+                    initialPayoutRace.shutdown();
+                    assertThat(initialPayoutRace.awaitTermination(40, TimeUnit.SECONDS)).isTrue();
+                    assertThat(initialPayoutErrors).as("Racing first payout must be idempotent")
+                            .isEmpty();
+                    assertThat(initialPayoutResults).hasSize(4)
+                            .allMatch(initialPayoutResults.get(0)::equals);
+                    assertThat(appJdbcTemplate.queryForObject(
+                            "SELECT COUNT(*) FROM guest_advance_refund_disbursements " +
+                                    "WHERE property_id=? AND request_id=?",
+                            Integer.class, testPropertyA.getId(), racingRequestId)).isEqualTo(1);
+                    assertThat(appJdbcTemplate.queryForObject(
+                            "SELECT COUNT(*) FROM finance_journal_entries " +
+                                    "WHERE property_id=? AND source_type='GUEST_ADVANCE_REFUND' " +
+                                    "AND source_id=?",
+                            Integer.class, testPropertyA.getId(), initialPayoutResults.get(0)))
+                            .isEqualTo(1);
+                } finally {
+                    initialGo.countDown();
+                    initialPayoutRace.shutdownNow();
+                }
+
+            } finally {
+                reservationGo.countDown();
+                reservationRace.shutdownNow();
+            }
+
+
+            assertThatThrownBy(() -> admin.update(
+                    "UPDATE guest_advance_refund_disbursements SET amount=2500.00 WHERE id=?",payoutId))
+                    .isInstanceOf(DataAccessException.class);
+        } finally {
+            // Disposable test database only. Drop source-linked refund fixtures
+            // before test staff because the payout FK intentionally uses RESTRICT.
+            admin.execute("TRUNCATE TABLE guest_advance_refund_disbursements, " +
+                    "guest_refund_review_decisions, guest_refund_requests CASCADE");
+            admin.update("DELETE FROM staff_users WHERE id IN (?,?,?)", requester, reviewer, verifier);
+        }
     }
 }
