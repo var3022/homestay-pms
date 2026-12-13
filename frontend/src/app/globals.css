@@ -1048,3 +1048,29 @@ select {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* La Vivante public enquiry tariffs (synced from public-site tariff matrix). */
+.lv-public-tariff-matrix {
+  display: grid;
+  gap: 7px;
+  margin: 14px 0 18px;
+  padding: 14px 0;
+  border-top: 1px solid #deded2;
+  border-bottom: 1px solid #deded2;
+}
+.lv-public-tariff-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.lv-public-tariff-row > span:first-child { color: #5c685e; }
+.lv-public-tariff-row > span:last-child { text-align: right; white-space: nowrap; }
+.lv-public-tariff-row del { color: #858585; margin-right: 4px; }
+.lv-public-tariff-row strong { color: #294b3b; font-size: 14px; }
+@media (max-width: 480px) {
+  .lv-public-tariff-row { display: grid; gap: 1px; }
+  .lv-public-tariff-row > span:last-child { text-align: left; }
+}
