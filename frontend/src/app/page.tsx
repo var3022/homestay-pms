@@ -1,3 +1,4 @@
+import GuestVoices from "./GuestVoices";
 import Link from "next/link";
 
 const rooms = [
@@ -240,6 +241,8 @@ export default function Home() {
           </span>
         </div>
       </section>
+
+      <GuestVoices />
 
       <footer className="site-footer">
         <Link href="/" className="footer-brand">H. <span>YOUR HOMESTAY</span></Link>
