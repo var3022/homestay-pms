@@ -1,32 +1,14 @@
+import { PACKAGES } from "./laVivanteTariffs";
 import GuestVoices from "./GuestVoices";
 import Link from "next/link";
 
 const rooms = [
-  {
-    number: "01",
-    name: "The Deluxe Room",
-    detail: "A quiet retreat with thoughtful comforts.",
-    features: "Queen beds · Air conditioning · Ensuite bathroom",
-    image:
-      "https://images.unsplash.com/photo-1611892440504-42a792e24d32?auto=format&fit=crop&w=1100&q=85",
-  },
-  {
-    number: "02",
-    name: "The Balcony Room",
-    detail: "Slow mornings and a little more breathing room.",
-    features: "Private balcony · Air conditioning · Ensuite bathroom",
-    image:
-      "https://images.unsplash.com/photo-1590490360182-c33d57733427?auto=format&fit=crop&w=1100&q=85",
-  },
-  {
-    number: "03",
-    name: "The Family Room",
-    detail: "Space to settle in, reconnect and feel at home.",
-    features: "Flexible sleeping · Shared moments · Modern comforts",
-    image:
-      "https://images.unsplash.com/photo-1616486338812-3dadae4b4ace?auto=format&fit=crop&w=1100&q=85",
-  },
-];
+  { id: "standard", number: "01", name: "Standard Room", detail: "Quiet and comfortable accommodation for two guests.", features: "Up to 2 guests · Ensuite bathroom", image: "https://lavivantegroups.com/images/property/rooms/room-003/standardroom003-1--heic-card.webp" },
+  { id: "deluxe", number: "02", name: "Deluxe Room", detail: "Spacious private accommodation, with an extra cot option.", features: "Up to 3 guests · Ensuite bathroom", image: "https://lavivantegroups.com/images/property/rooms/room-102/deluxeroom102-1--heic-card.webp" },
+  { id: "premier", number: "03", name: "Premier Room", detail: "Extra comfort and room to unwind.", features: "Up to 4 guests · Ensuite bathroom", image: "https://lavivantegroups.com/images/property/rooms/room-203/premierroom203-1--heic-card.webp" },
+  { id: "premier-balcony", number: "04", name: "Premier with Balcony", detail: "A relaxing stay with a private balcony.", features: "Up to 4 guests · Balcony", image: "https://lavivantegroups.com/images/property/rooms/room-101/premierwithbalconyroom101-1--jpg-card.webp" },
+  { id: "family", number: "05", name: "Family Room", detail: "A welcoming stay for families.", features: "Up to 4 guests · Family accommodation", image: "https://lavivantegroups.com/images/property/rooms/room-103/familyroom103-1--heic-card.webp" },
+] as const;
 
 const amenities = [
   ["01", "A comfortable stay", "Air-conditioned rooms and considered essentials"],
@@ -166,9 +148,9 @@ export default function Home() {
             <h2>Find your <em>place.</em></h2>
           </div>
           <p className="section-aside">
-            Different ways to stay.
+            Five room categories.
             <br />
-            The same feeling of home.
+            Four transparent stay packages.
           </p>
         </div>
 
@@ -189,6 +171,17 @@ export default function Home() {
                 <h3>{room.name}</h3>
                 <p>{room.detail}</p>
                 <span className="room-features">{room.features}</span>
+                <div className="lv-public-tariff-matrix" aria-label={room.name + " room prices"}>
+                  {PACKAGES.map((pkg) => {
+                    const price = pkg.prices[room.id];
+                    return (
+                      <div className="lv-public-tariff-row" key={pkg.id}>
+                        <span>{pkg.shortLabel}</span>
+                        <span><del>₹{price.original.toLocaleString("en-IN")}</del> <strong>₹{price.discounted.toLocaleString("en-IN")}</strong> / night</span>
+                      </div>
+                    );
+                  })}
+                </div>
                 <a href="#booking" className="room-link">
                   Enquire about this room <span aria-hidden="true">↗</span>
                 </a>
@@ -197,8 +190,7 @@ export default function Home() {
           ))}
         </div>
         <p className="room-disclaimer">
-          Room categories and imagery are illustrative for this first design
-          preview. Live room details and rates will come from your PMS.
+          Displayed prices are public enquiry tariffs; final rate and availability are confirmed with La Vivante.
         </p>
       </section>
 
