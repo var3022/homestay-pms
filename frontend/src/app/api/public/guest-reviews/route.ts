@@ -10,7 +10,7 @@ export async function GET() {
   const reviews = (reviewData.reviews as ManualReview[])
     .filter((item) =>
       typeof item.name === "string" && item.name.trim().length > 0 &&
-      typeof item.quote === "string" && item.quote.trim().length >= 3 &&
+      (item.quote === undefined || item.quote === null || typeof item.quote === "string") &&
       typeof item.rating === "number" && Number.isInteger(item.rating) &&
       item.rating >= 1 && item.rating <= 5 &&
       typeof item.url === "string" && /^https:\/\/(?:www\.)?(?:google\.[^/]+\/maps\/|maps\.app\.goo\.gl\/)/i.test(item.url)
@@ -18,7 +18,7 @@ export async function GET() {
     .map((item) => ({
       source: "Google" as const,
       name: String(item.name).trim(),
-      quote: String(item.quote).trim(),
+      quote: typeof item.quote === "string" ? item.quote.trim() : "",
       rating: Number(item.rating),
       date: typeof item.date === "string" ? item.date.trim() : "",
       excerpt: item.excerpt === true,
