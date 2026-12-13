@@ -88,7 +88,7 @@ export default function GuestVoices() {
                           {review.rating ? "★".repeat(Math.max(0, Math.min(5, Math.round(review.rating)))) : ""}
                         </span>
                       </div>
-                      <blockquote>“{review.quote}{review.excerpt ? "…" : ""}”</blockquote>
+                      {review.quote ? <blockquote>“{review.quote}{review.excerpt ? "…" : ""}”</blockquote> : <p className="lv-marquee-rating-only">Rated {review.rating} out of 5 stars</p>}
                       <div className="lv-marquee-card-footer">
                         <div className="lv-marquee-guest">
                           {review.authorPhoto ? <img src={review.authorPhoto} width={38} height={38} alt="" referrerPolicy="no-referrer" /> : null}
