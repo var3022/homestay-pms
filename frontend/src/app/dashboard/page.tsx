@@ -70,6 +70,12 @@ const quickActions = [
     href: "/dashboard/calendar",
     symbol: "◫",
   },
+  {
+    title: "Channel Manager — preview",
+    description: "Review nightly room availability. No OTA channels are connected or synchronized.",
+    href: "/dashboard/channel-manager",
+    symbol: "⇄",
+  },
 ];
 
 type ActiveTab = "arrivals" | "checkouts" | "inhouse" | "housekeeping";
